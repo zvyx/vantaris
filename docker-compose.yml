@@ -1,0 +1,75 @@
+services:
+  msc-postgres:
+    image: postgres:16-alpine
+    container_name: msc-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-msc03_condiciones}
+      POSTGRES_USER: ${POSTGRES_USER:-msc_usuario}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-msc_clave_local}
+    volumes:
+      - datos_postgres:/var/lib/postgresql/data
+    networks:
+      - red_interna_msc
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-msc_usuario} -d ${POSTGRES_DB:-msc03_condiciones}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  msc-mongo:
+    image: mongo:7.0
+    container_name: msc-mongo
+    volumes:
+      - datos_mongo:/data/db
+    networks:
+      - red_interna_msc
+
+  msc-correo:
+    image: axllent/mailpit:latest
+    container_name: msc-correo
+    ports:
+      - "8025:8025"
+    networks:
+      - red_interna_msc
+
+  msc-backend:
+    build:
+      context: ./backend
+    container_name: msc-backend
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    depends_on:
+      msc-postgres:
+        condition: service_healthy
+      msc-mongo:
+        condition: service_started
+    networks:
+      - red_interna_msc
+    volumes:
+      - ./backend:/app
+
+  msc-frontend:
+    build:
+      context: ./frontend
+    container_name: msc-frontend
+    env_file:
+      - .env
+    ports:
+      - "3000:3000"
+    depends_on:
+      - msc-backend
+    networks:
+      - red_interna_msc
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+networks:
+  red_interna_msc:
+    driver: bridge
+
+volumes:
+  datos_postgres:
+  datos_mongo:

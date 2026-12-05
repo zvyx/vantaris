@@ -1,0 +1,434 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { AlertCircle, CheckCircle2, PlusCircle, Search, Inbox } from "lucide-react";
+import { MarcoAplicacion } from "@/componentes/MarcoAplicacion";
+import { peticionApi } from "@/servicios/clienteApi";
+import { esquemaCondicion } from "@/servicios/esquemas";
+
+interface ClienteItem {
+  codigo_sap: string;
+  nombre_holding: string;
+  razon_social: string;
+  estado: string;
+}
+
+interface ContratoItem {
+  id: string;
+  numero_contrato: string;
+  cliente: string;
+  estado: string;
+}
+
+interface ServicioItem {
+  codigo_servicio: string;
+  nombre: string;
+  familia: string;
+  tarifa_base_usd: string;
+}
+
+interface ReglaItem {
+  id: string;
+  cliente: string;
+  servicio: string | null;
+  familia_servicio: string;
+  modalidad: string;
+  valor_descuento: string | null;
+  cuota_limite: number | null;
+  cuota_consumida: number;
+  vigencia_desde: string;
+  vigencia_termino: string;
+  estado: string;
+  observacion_rechazo: string;
+}
+
+export default function PaginaCondiciones() {
+  const [reglas, setReglas] = useState<ReglaItem[]>([]);
+  const [clientes, setClientes] = useState<ClienteItem[]>([]);
+  const [contratos, setContratos] = useState<ContratoItem[]>([]);
+  const [servicios, setServicios] = useState<ServicioItem[]>([]);
+  const [filtroSap, setFiltroSap] = useState("");
+  const [sapSeleccionado, setSapSeleccionado] = useState("");
+  const [modalidad, setModalidad] = useState<"FREE_100" | "CUOTA_CANTIDAD" | "DESCUENTO_PCT">("FREE_100");
+  const [errorForm, setErrorForm] = useState("");
+  const [errorCarga, setErrorCarga] = useState("");
+  const [exito, setExito] = useState("");
+  const [guardando, setGuardando] = useState(false);
+
+  async function cargarTodo() {
+    setErrorCarga("");
+    const [resReglas, resClientes, resContratos, resServicios] = await Promise.all([
+      peticionApi<ReglaItem[]>("/reglas/"),
+      peticionApi<ClienteItem[]>("/clientes/"),
+      peticionApi<ContratoItem[]>("/contratos/"),
+      peticionApi<{ results: ServicioItem[] }>("/servicios/"),
+    ]);
+
+    if (!resReglas.ok) {
+      setErrorCarga(resReglas.error || "no se pudieron cargar las condiciones comerciales");
+      return;
+    }
+
+    setReglas(resReglas.datos || []);
+    if (resClientes.ok && resClientes.datos) setClientes(resClientes.datos);
+    if (resContratos.ok && resContratos.datos) setContratos(resContratos.datos);
+    if (resServicios.ok && resServicios.datos?.results) setServicios(resServicios.datos.results);
+  }
+
+  useEffect(() => {
+    cargarTodo();
+  }, []);
+
+  const clienteEncontrado = clientes.find((c) => c.codigo_sap === sapSeleccionado.trim());
+  const contratosDelCliente = contratos.filter((c) => c.cliente === sapSeleccionado.trim());
+
+  async function manejarCrearBorrador(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setErrorForm("");
+    setExito("");
+
+    const form = new FormData(evento.currentTarget);
+    const datosCrudos = {
+      cliente: String(form.get("cliente") || ""),
+      contrato: String(form.get("contrato") || ""),
+      servicio: String(form.get("servicio") || ""),
+      familia_servicio: String(form.get("familia_servicio") || ""),
+      modalidad,
+      valor_descuento: String(form.get("valor_descuento") || ""),
+      cuota_limite: String(form.get("cuota_limite") || ""),
+      vigencia_desde: String(form.get("vigencia_desde") || ""),
+      vigencia_termino: String(form.get("vigencia_termino") || ""),
+    };
+
+    const validacion = esquemaCondicion.safeParse(datosCrudos);
+    if (!validacion.success) {
+      setErrorForm(validacion.error.issues[0]?.message || "revise los datos ingresados");
+      return;
+    }
+
+    // valida estado del cliente antes de enviar
+    if (sapSeleccionado && !clienteEncontrado) {
+      setErrorForm("el codigo sap ingresado no existe en el maestro de clientes (404)");
+      return;
+    }
+    if (clienteEncontrado && clienteEncontrado.estado === "INACTIVO") {
+      setErrorForm("el cliente sap esta inactivo o suspendido comercialmente (422)");
+      return;
+    }
+
+    const payload: Record<string, unknown> = {
+      cliente: validacion.data.cliente,
+      contrato: validacion.data.contrato,
+      servicio: validacion.data.servicio || null,
+      familia_servicio: validacion.data.familia_servicio || "",
+      modalidad: validacion.data.modalidad,
+      vigencia_desde: validacion.data.vigencia_desde,
+      vigencia_termino: validacion.data.vigencia_termino,
+    };
+
+    if (validacion.data.modalidad === "DESCUENTO_PCT") {
+      payload.valor_descuento = validacion.data.valor_descuento;
+    } else if (validacion.data.modalidad === "CUOTA_CANTIDAD") {
+      payload.cuota_limite = Number(validacion.data.cuota_limite);
+    }
+
+    setGuardando(true);
+    const res = await peticionApi<ReglaItem>("/reglas/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    setGuardando(false);
+
+    if (!res.ok) {
+      setErrorForm(res.error || "no se pudo guardar la regla borrador");
+      return;
+    }
+
+    setExito("Condicion comercial creada en estado BORRADOR y registrada en auditoria.");
+    evento.currentTarget.reset();
+    setSapSeleccionado("");
+    cargarTodo();
+  }
+
+  const reglasFiltradas = filtroSap
+    ? reglas.filter((r) => r.cliente.includes(filtroSap.trim()))
+    : reglas;
+
+  return (
+    <MarcoAplicacion
+      titulo="Condiciones Comerciales Especiales"
+      subtitulo="Creacion de reglas en estado borrador por Codigo SAP (10 digitos) y consulta de cartera"
+    >
+      {errorCarga && (
+        <div
+          role="alert"
+          className="flex items-center gap-2.5 p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm"
+        >
+          <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+          <span>{errorCarga}</span>
+        </div>
+      )}
+
+      {/* tarjeta 1: formulario de creacion con validacion reactiva */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+          <PlusCircle className="w-4 h-4 text-[#0F2A4A]" aria-hidden="true" />
+          <h2 className="text-sm font-bold text-[#0F2A4A]">Nueva Condicion Comercial (Borrador)</h2>
+        </div>
+
+        {errorForm && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{errorForm}</span>
+          </div>
+        )}
+
+        {exito && (
+          <div className="flex items-start gap-2 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{exito}</span>
+          </div>
+        )}
+
+        <form onSubmit={manejarCrearBorrador} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label htmlFor="cliente" className="block text-xs font-semibold text-slate-700 mb-1">
+              Codigo SAP (10 digitos)
+            </label>
+            <input
+              id="cliente"
+              name="cliente"
+              type="text"
+              maxLength={10}
+              value={sapSeleccionado}
+              onChange={(e) => setSapSeleccionado(e.target.value)}
+              placeholder="0001004589"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+            />
+            {sapSeleccionado.length === 10 && (
+              <p className={`text-xs mt-1 ${clienteEncontrado ? "text-emerald-700" : "text-red-600"}`}>
+                {clienteEncontrado
+                  ? `${clienteEncontrado.razon_social} (${clienteEncontrado.estado})`
+                  : "Codigo SAP no encontrado en el maestro"}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="contrato" className="block text-xs font-semibold text-slate-700 mb-1">
+              Contrato Marco
+            </label>
+            <select
+              id="contrato"
+              name="contrato"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+            >
+              <option value="">Seleccione contrato...</option>
+              {(contratosDelCliente.length > 0 ? contratosDelCliente : contratos).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.numero_contrato} ({c.cliente})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="modalidad" className="block text-xs font-semibold text-slate-700 mb-1">
+              Modalidad de Regla
+            </label>
+            <select
+              id="modalidad"
+              name="modalidad"
+              value={modalidad}
+              onChange={(e) =>
+                setModalidad(e.target.value as "FREE_100" | "CUOTA_CANTIDAD" | "DESCUENTO_PCT")
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+            >
+              <option value="FREE_100">Exencion 100% Free</option>
+              <option value="CUOTA_CANTIDAD">Free por Cuota (N eventos)</option>
+              <option value="DESCUENTO_PCT">Descuento Porcentual (1% - 90%)</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="servicio" className="block text-xs font-semibold text-slate-700 mb-1">
+              Servicio Especifico (opcional)
+            </label>
+            <select
+              id="servicio"
+              name="servicio"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+            >
+              <option value="">Ninguno (aplica a familia o global)</option>
+              {servicios.map((s) => (
+                <option key={s.codigo_servicio} value={s.codigo_servicio}>
+                  {s.codigo_servicio} · {s.nombre} (US$ {s.tarifa_base_usd})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="familia_servicio" className="block text-xs font-semibold text-slate-700 mb-1">
+              Familia de Servicio (opcional)
+            </label>
+            <select
+              id="familia_servicio"
+              name="familia_servicio"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+            >
+              <option value="">Ninguna (regla global cliente)</option>
+              <option value="Familia 1">Familia 1</option>
+              <option value="Familia 2">Familia 2</option>
+              <option value="Familia 3">Familia 3</option>
+              <option value="Familia 4">Familia 4</option>
+              <option value="Familia 5">Familia 5</option>
+            </select>
+          </div>
+
+          {modalidad === "DESCUENTO_PCT" && (
+            <div>
+              <label htmlFor="valor_descuento" className="block text-xs font-semibold text-slate-700 mb-1">
+                Porcentaje (1 - 90%)
+              </label>
+              <input
+                id="valor_descuento"
+                name="valor_descuento"
+                type="number"
+                step="0.01"
+                placeholder="30"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+              />
+            </div>
+          )}
+
+          {modalidad === "CUOTA_CANTIDAD" && (
+            <div>
+              <label htmlFor="cuota_limite" className="block text-xs font-semibold text-slate-700 mb-1">
+                Cantidad de eventos gratis
+              </label>
+              <input
+                id="cuota_limite"
+                name="cuota_limite"
+                type="number"
+                placeholder="5"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+              />
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="vigencia_desde" className="block text-xs font-semibold text-slate-700 mb-1">
+              Vigencia desde
+            </label>
+            <input
+              id="vigencia_desde"
+              name="vigencia_desde"
+              type="date"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="vigencia_termino" className="block text-xs font-semibold text-slate-700 mb-1">
+              Vigencia termino
+            </label>
+            <input
+              id="vigencia_termino"
+              name="vigencia_termino"
+              type="date"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+            />
+          </div>
+
+          <div className="md:col-span-3 flex justify-end pt-2">
+            <button
+              type="submit"
+              disabled={guardando}
+              className="px-5 py-2.5 rounded-lg bg-[#0F2A4A] hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-60 transition-colors duration-150"
+            >
+              {guardando ? "Guardando borrador..." : "Guardar en Borrador"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* tarjeta 2: listado de reglas con estado vacio */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h2 className="text-sm font-bold text-[#0F2A4A]">Condiciones Registradas</h2>
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
+            <input
+              type="text"
+              value={filtroSap}
+              onChange={(e) => setFiltroSap(e.target.value)}
+              placeholder="Filtrar por Codigo SAP..."
+              className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+            />
+          </div>
+        </div>
+
+        {reglasFiltradas.length === 0 ? (
+          <div className="py-10 text-center text-slate-500 space-y-2 border border-dashed border-slate-200 rounded-lg">
+            <Inbox className="w-8 h-8 mx-auto text-slate-300" aria-hidden="true" />
+            <p className="text-sm font-medium">No hay condiciones comerciales registradas</p>
+            <p className="text-xs">Cree un nuevo borrador en el formulario superior o ajuste el filtro.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase">
+                  <th className="py-2.5 px-3">SAP</th>
+                  <th className="py-2.5 px-3">Alcance</th>
+                  <th className="py-2.5 px-3">Modalidad</th>
+                  <th className="py-2.5 px-3">Vigencia</th>
+                  <th className="py-2.5 px-3">Estado</th>
+                  <th className="py-2.5 px-3">Detalle / Observacion</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {reglasFiltradas.map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 font-mono font-semibold text-[#0F2A4A]">{r.cliente}</td>
+                    <td className="py-2.5 px-3">
+                      {r.servicio || r.familia_servicio || "Global cliente"}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      {r.modalidad === "FREE_100" && "100% Free"}
+                      {r.modalidad === "DESCUENTO_PCT" && `${r.valor_descuento}% Descuento`}
+                      {r.modalidad === "CUOTA_CANTIDAD" &&
+                        `Cuota ${r.cuota_consumida}/${r.cuota_limite}`}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600">
+                      {r.vigencia_desde} al {r.vigencia_termino}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full font-semibold ${
+                          r.estado === "APROBADA"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : r.estado === "RECHAZADA"
+                            ? "bg-red-100 text-red-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {r.estado}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-500">{r.observacion_rechazo || "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </MarcoAplicacion>
+  );
+}
