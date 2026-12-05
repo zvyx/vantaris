@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Calculator, Download, AlertCircle, History } from "lucide-react";
+import { Activity, AlertCircle, Calculator, Download, History, RefreshCw } from "lucide-react";
 import { MarcoAplicacion } from "@/componentes/MarcoAplicacion";
 import { descargarCsvApi, peticionApi } from "@/servicios/clienteApi";
 import { esquemaSimulacion } from "@/servicios/esquemas";
@@ -27,6 +27,27 @@ interface EventoAuditoria {
   creado_en: string;
 }
 
+interface LogConsumo {
+  transaccion_id?: string;
+  sistema_consumidor?: string;
+  entrada?: {
+    codigo_sap?: string;
+    codigo_servicio?: string;
+  };
+  evaluacion?: {
+    aplicada?: boolean;
+    motivo?: string;
+    nivel_precedencia?: string;
+    modalidad?: string;
+    tarifa_base_usd?: number;
+    descuento_pct?: number;
+    tarifa_final_usd?: number;
+  };
+  tiempo_ms?: number;
+  estado_http?: number;
+  fecha?: string;
+}
+
 export default function PaginaSimuladorReportes() {
   const [resultado, setResultado] = useState<ResultadoSimulacion | null>(null);
   const [eventos, setEventos] = useState<EventoAuditoria[]>([]);
@@ -34,6 +55,10 @@ export default function PaginaSimuladorReportes() {
   const [errorExport, setErrorExport] = useState("");
   const [sapExportar, setSapExportar] = useState("");
   const [simulando, setSimulando] = useState(false);
+  const [consumos, setConsumos] = useState<LogConsumo[]>([]);
+  const [sapConsumos, setSapConsumos] = useState("");
+  const [cargandoConsumos, setCargandoConsumos] = useState(false);
+  const [errorConsumos, setErrorConsumos] = useState("");
 
   async function cargarAuditoria() {
     const res = await peticionApi<EventoAuditoria[]>("/auditoria/ciclo-vida/");
@@ -42,8 +67,24 @@ export default function PaginaSimuladorReportes() {
     }
   }
 
+  // consulta el historico de evaluaciones en la coleccion logs_consumo de mongodb
+  async function cargarConsumos(sapFiltro = sapConsumos) {
+    setErrorConsumos("");
+    setCargandoConsumos(true);
+    const query = sapFiltro.trim() ? `?codigo_sap=${encodeURIComponent(sapFiltro.trim())}` : "";
+    const res = await peticionApi<LogConsumo[]>(`/auditoria/consumos/${query}`);
+    setCargandoConsumos(false);
+
+    if (!res.ok) {
+      setErrorConsumos(res.error || "no fue posible consultar los logs de consumo");
+      return;
+    }
+    setConsumos(res.datos || []);
+  }
+
   useEffect(() => {
     cargarAuditoria();
+    cargarConsumos("");
   }, []);
 
   async function manejarSimulacion(evento: FormEvent<HTMLFormElement>) {
@@ -253,6 +294,133 @@ export default function PaginaSimuladorReportes() {
                     <td className="py-2 px-3 text-slate-600">{ev.observaciones || "-"}</td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* tarjeta 3: consulta de logs de consumo en mongodb */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <Activity className="w-4 h-4 text-[#0F2A4A]" aria-hidden="true" />
+            <h2 className="text-sm font-bold text-[#0F2A4A]">Logs de Consumo del Motor (MongoDB)</h2>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              cargarConsumos(sapConsumos);
+            }}
+            className="flex items-center gap-2"
+          >
+            <input
+              type="text"
+              maxLength={10}
+              value={sapConsumos}
+              onChange={(e) => setSapConsumos(e.target.value)}
+              placeholder="Filtrar por Codigo SAP..."
+              className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+            />
+            <button
+              type="submit"
+              disabled={cargandoConsumos}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F2A4A] hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-60 transition-colors duration-150"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${cargandoConsumos ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              <span>{cargandoConsumos ? "Consultando..." : "Consultar"}</span>
+            </button>
+          </form>
+        </div>
+
+        {errorConsumos && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{errorConsumos}</span>
+          </div>
+        )}
+
+        {consumos.length === 0 ? (
+          <p className="text-xs text-slate-500 py-6 text-center">
+            No existen consumos registrados en MongoDB para el filtro actual.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase">
+                  <th className="py-2 px-3">Fecha</th>
+                  <th className="py-2 px-3">SAP / Servicio</th>
+                  <th className="py-2 px-3">Evaluacion</th>
+                  <th className="py-2 px-3">Tarifa (USD)</th>
+                  <th className="py-2 px-3">Consumidor / Latencia</th>
+                  <th className="py-2 px-3">HTTP</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {consumos.map((log, idx) => {
+                  const aplicada = Boolean(log.evaluacion?.aplicada);
+                  const fechaTexto = log.fecha
+                    ? String(log.fecha).slice(0, 19).replace("T", " ")
+                    : "-";
+                  return (
+                    <tr key={log.transaccion_id || `log-${idx}`} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{fechaTexto}</td>
+                      <td className="py-2 px-3">
+                        <span className="font-mono font-semibold text-[#0F2A4A]">
+                          {log.entrada?.codigo_sap || "-"}
+                        </span>
+                        <span className="text-slate-500 block font-mono">
+                          {log.entrada?.codigo_servicio || "-"}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full font-semibold ${
+                            aplicada
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {aplicada ? "APLICADA" : log.evaluacion?.motivo || "SIN DESCUENTO"}
+                        </span>
+                        {log.evaluacion?.nivel_precedencia && (
+                          <span className="block text-[11px] text-slate-500 mt-0.5">
+                            {log.evaluacion.nivel_precedencia}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                        {log.evaluacion?.tarifa_final_usd !== undefined ? (
+                          <>
+                            <strong>US$ {log.evaluacion.tarifa_final_usd}</strong>
+                            <span className="text-slate-400 ml-1">
+                              (base {log.evaluacion.tarifa_base_usd}, -{log.evaluacion.descuento_pct}%)
+                            </span>
+                          </>
+                        ) : (
+                          "-"
+                        )}
+                      </td>
+                      <td className="py-2 px-3 text-slate-600">
+                        <span className="block">{log.sistema_consumidor || "-"}</span>
+                        <span className="text-slate-400 font-mono">
+                          {log.tiempo_ms !== undefined ? `${log.tiempo_ms} ms` : "-"}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 font-mono font-semibold text-slate-700">
+                        {log.estado_http ?? "-"}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

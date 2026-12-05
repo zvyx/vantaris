@@ -1,9 +1,9 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, PlusCircle, Search, Inbox } from "lucide-react";
+import { AlertCircle, Ban, CheckCircle2, Inbox, PlusCircle, Search } from "lucide-react";
 import { MarcoAplicacion } from "@/componentes/MarcoAplicacion";
-import { peticionApi } from "@/servicios/clienteApi";
+import { obtenerSesion, peticionApi } from "@/servicios/clienteApi";
 import { esquemaCondicion } from "@/servicios/esquemas";
 
 interface ClienteItem {
@@ -55,6 +55,12 @@ export default function PaginaCondiciones() {
   const [errorCarga, setErrorCarga] = useState("");
   const [exito, setExito] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [esSupervisor, setEsSupervisor] = useState(false);
+  const [reglaRevocar, setReglaRevocar] = useState<ReglaItem | null>(null);
+  const [motivoRevocacion, setMotivoRevocacion] = useState("");
+  const [procesandoRevocacion, setProcesandoRevocacion] = useState(false);
+  const [errorTabla, setErrorTabla] = useState("");
+  const [exitoTabla, setExitoTabla] = useState("");
 
   async function cargarTodo() {
     setErrorCarga("");
@@ -77,8 +83,32 @@ export default function PaginaCondiciones() {
   }
 
   useEffect(() => {
+    setEsSupervisor(obtenerSesion()?.rol === "SUPERVISOR");
     cargarTodo();
   }, []);
+
+  // ejecuta baja logica de una regla aprobada mediante delete en el backend
+  async function confirmarRevocacion() {
+    if (!reglaRevocar) return;
+    setErrorTabla("");
+    setExitoTabla("");
+    setProcesandoRevocacion(true);
+    const res = await peticionApi<ReglaItem>(`/reglas/${reglaRevocar.id}/`, {
+      method: "DELETE",
+      body: JSON.stringify({ motivo: motivoRevocacion.trim() }),
+    });
+    setProcesandoRevocacion(false);
+
+    if (!res.ok) {
+      setErrorTabla(res.error || "no fue posible revocar la condicion comercial");
+      return;
+    }
+
+    setExitoTabla(`Regla del cliente SAP ${reglaRevocar.cliente} revocada logicamente y registrada en auditoria.`);
+    setReglaRevocar(null);
+    setMotivoRevocacion("");
+    cargarTodo();
+  }
 
   const clienteEncontrado = clientes.find((c) => c.codigo_sap === sapSeleccionado.trim());
   const contratosDelCliente = contratos.filter((c) => c.cliente === sapSeleccionado.trim());
@@ -390,6 +420,63 @@ export default function PaginaCondiciones() {
           </div>
         </div>
 
+        {errorTabla && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{errorTabla}</span>
+          </div>
+        )}
+
+        {exitoTabla && (
+          <div className="flex items-start gap-2 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{exitoTabla}</span>
+          </div>
+        )}
+
+        {reglaRevocar && (
+          <div className="p-4 rounded-xl bg-red-50/70 border border-red-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold text-red-900">
+                Confirmar baja logica de condicion aprobada (SAP {reglaRevocar.cliente})
+              </p>
+              <span className="text-xs text-red-700 font-mono">
+                {reglaRevocar.servicio || reglaRevocar.familia_servicio || "Global cliente"}
+              </span>
+            </div>
+            <input
+              type="text"
+              value={motivoRevocacion}
+              onChange={(e) => setMotivoRevocacion(e.target.value)}
+              placeholder="Motivo de revocacion (opcional, registrado en auditoria)"
+              className="w-full px-3 py-2 text-xs bg-white border border-red-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setReglaRevocar(null);
+                  setMotivoRevocacion("");
+                }}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors duration-150"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={procesandoRevocacion}
+                onClick={confirmarRevocacion}
+                className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-60 transition-colors duration-150"
+              >
+                {procesandoRevocacion ? "Revocando..." : "Confirmar baja logica"}
+              </button>
+            </div>
+          </div>
+        )}
+
         {reglasFiltradas.length === 0 ? (
           <div className="py-10 text-center text-slate-500 space-y-2 border border-dashed border-slate-200 rounded-lg">
             <Inbox className="w-8 h-8 mx-auto text-slate-300" aria-hidden="true" />
@@ -407,6 +494,7 @@ export default function PaginaCondiciones() {
                   <th className="py-2.5 px-3">Vigencia</th>
                   <th className="py-2.5 px-3">Estado</th>
                   <th className="py-2.5 px-3">Detalle / Observacion</th>
+                  {esSupervisor && <th className="py-2.5 px-3 text-right">Acciones</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -430,7 +518,7 @@ export default function PaginaCondiciones() {
                         className={`inline-flex px-2 py-0.5 rounded-full font-semibold ${
                           r.estado === "APROBADA"
                             ? "bg-emerald-100 text-emerald-800"
-                            : r.estado === "RECHAZADA"
+                            : r.estado === "RECHAZADA" || r.estado === "REVOCADA"
                             ? "bg-red-100 text-red-800"
                             : "bg-amber-100 text-amber-800"
                         }`}
@@ -439,6 +527,26 @@ export default function PaginaCondiciones() {
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-slate-500">{r.observacion_rechazo || "-"}</td>
+                    {esSupervisor && (
+                      <td className="py-2.5 px-3 text-right">
+                        {r.estado === "APROBADA" ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setErrorTabla("");
+                              setExitoTabla("");
+                              setReglaRevocar(r);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold transition-colors duration-150"
+                          >
+                            <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Revocar</span>
+                          </button>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
