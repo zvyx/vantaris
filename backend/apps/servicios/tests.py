@@ -26,6 +26,14 @@ class PruebasCatalogoServicios(TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual(respuesta.data["count"], 5)
 
+        respuesta_limite = self.cliente_api.get("/api/v1/servicios/?limite=2")
+        self.assertEqual(respuesta_limite.status_code, 200)
+        self.assertEqual(len(respuesta_limite.data["results"]), 2)
+
+        respuesta_400 = self.cliente_api.get("/api/v1/servicios/?limite=400")
+        self.assertEqual(respuesta_400.status_code, 200)
+        self.assertEqual(len(respuesta_400.data["results"]), 5)
+
     def test_rechazar_tarifa_negativa(self):
         datos = {
             "codigo_servicio": "SERV-999",

@@ -11,6 +11,12 @@ from apps.servicios.servicios import (
 from apps.usuarios.permisos import EsAdministradorTI, EsComercialAutenticado
 
 
+class PaginacionServicios(PageNumberPagination):
+    page_size = 50
+    page_size_query_param = "limite"
+    max_page_size = 500
+
+
 class VistaListaCrearServicios(APIView):
     def get_permissions(self):
         if self.request.method == "POST":
@@ -21,7 +27,7 @@ class VistaListaCrearServicios(APIView):
         busqueda = request.query_params.get("buscar")
         familia = request.query_params.get("familia")
         servicios = listar_servicios(busqueda=busqueda, familia=familia)
-        paginador = PageNumberPagination()
+        paginador = PaginacionServicios()
         pagina = paginador.paginate_queryset(servicios, request)
         serializador = CatalogoServicioSerializador(pagina, many=True)
         return paginador.get_paginated_response(serializador.data)
