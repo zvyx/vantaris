@@ -89,32 +89,46 @@ class Command(BaseCommand):
                 },
             )
 
-        correo_supervisor = os.getenv("MFA_CORREO_SUPERVISOR", "supervisor1@msc03.local")
-        correo_admin = os.getenv("MFA_CORREO_ADMIN", "admin1@msc03.local")
-        usuarios_demo = [
-            ("asistente1", "asistente1@msc03.local", "Password1.", RolUsuario.ASISTENTE, "0001004589"),
-            ("supervisor1", correo_supervisor, "Password1.", RolUsuario.SUPERVISOR, ""),
-            ("admin1", correo_admin, "Password1.", RolUsuario.ADMINISTRADOR, ""),
-        ]
-        usuarios_creados = {}
-        for nombre_u, correo_u, clave_u, rol_u, cartera_u in usuarios_demo:
-            usuario_obj, _ = User.objects.get_or_create(
-                username=nombre_u,
-                defaults={"email": correo_u},
-            )
-            if usuario_obj.email != correo_u:
-                usuario_obj.email = correo_u
-            usuario_obj.set_password(clave_u)
-            usuario_obj.save()
-            PerfilUsuario.objects.get_or_create(
-                usuario=usuario_obj,
-                defaults={"rol": rol_u, "cartera_asignada": cartera_u},
-            )
-            usuarios_creados[nombre_u] = usuario_obj
+        nombre_asistente = os.getenv("USUARIO_ASISTENTE_INICIAL", "").strip()
+        nombre_supervisor = os.getenv("USUARIO_SUPERVISOR_INICIAL", "").strip()
+        nombre_admin = os.getenv("USUARIO_ADMIN_INICIAL", "").strip()
+        clave_inicial = os.getenv("CLAVE_USUARIOS_INICIALES", "").strip()
+        correo_supervisor = os.getenv("MFA_CORREO_SUPERVISOR", "").strip()
+        correo_admin = os.getenv("MFA_CORREO_ADMIN", "").strip()
 
-        admin_usuario = usuarios_creados.get("admin1")
-        asistente_usuario = usuarios_creados.get("asistente1")
-        supervisor_usuario = usuarios_creados.get("supervisor1")
+        if clave_inicial and nombre_asistente and nombre_supervisor and nombre_admin:
+            usuarios_entorno = [
+                (nombre_asistente, f"{nombre_asistente}@msc03.local", clave_inicial, RolUsuario.ASISTENTE, "0001004589"),
+                (nombre_supervisor, correo_supervisor or f"{nombre_supervisor}@msc03.local", clave_inicial, RolUsuario.SUPERVISOR, ""),
+                (nombre_admin, correo_admin or f"{nombre_admin}@msc03.local", clave_inicial, RolUsuario.ADMINISTRADOR, ""),
+            ]
+            for nombre_u, correo_u, clave_u, rol_u, cartera_u in usuarios_entorno:
+                usuario_obj, _ = User.objects.get_or_create(
+                    username=nombre_u,
+                    defaults={"email": correo_u},
+                )
+                if usuario_obj.email != correo_u:
+                    usuario_obj.email = correo_u
+                usuario_obj.set_password(clave_u)
+                usuario_obj.save()
+                PerfilUsuario.objects.get_or_create(
+                    usuario=usuario_obj,
+                    defaults={"rol": rol_u, "cartera_asignada": cartera_u},
+                )
+
+        perfil_admin = PerfilUsuario.objects.select_related("usuario").filter(
+            rol=RolUsuario.ADMINISTRADOR, activo_logico=True
+        ).first()
+        perfil_asistente = PerfilUsuario.objects.select_related("usuario").filter(
+            rol=RolUsuario.ASISTENTE, activo_logico=True
+        ).first()
+        perfil_supervisor = PerfilUsuario.objects.select_related("usuario").filter(
+            rol=RolUsuario.SUPERVISOR, activo_logico=True
+        ).first()
+
+        admin_usuario = perfil_admin.usuario if perfil_admin else None
+        asistente_usuario = perfil_asistente.usuario if perfil_asistente else None
+        supervisor_usuario = perfil_supervisor.usuario if perfil_supervisor else None
 
         # precarga reglas demo idempotentes para casos cp-01, cp-02, cp-03, cp-07 y visado
         if asistente_usuario and supervisor_usuario:
@@ -190,18 +204,19 @@ class Command(BaseCommand):
                         aprobado_por=supervisor_usuario if rd["estado"] == EstadoRegla.APROBADA else None,
                     )
 
-        llave_env = os.getenv("API_KEY_FACTURACION", "llave-facturacion-local-reemplazar")
-        hash_llave = LlaveApiFacturacion.calcular_hash(llave_env)
-        if admin_usuario and not LlaveApiFacturacion.objects.filter(hash_llave=hash_llave).exists():
-            LlaveApiFacturacion.objects.create(
-                nombre="Facturacion Core MSC",
-                prefijo=llave_env[:10],
-                hash_llave=hash_llave,
-                alcance="evaluar_reglas",
-                activa=True,
-                expira_en=timezone.now() + timedelta(days=90),
-                creado_por=admin_usuario,
-            )
+        llave_env = os.getenv("API_KEY_FACTURACION", "").strip()
+        if llave_env and admin_usuario:
+            hash_llave = LlaveApiFacturacion.calcular_hash(llave_env)
+            if not LlaveApiFacturacion.objects.filter(hash_llave=hash_llave).exists():
+                LlaveApiFacturacion.objects.create(
+                    nombre="Facturacion Core MSC",
+                    prefijo=llave_env[:10],
+                    hash_llave=hash_llave,
+                    alcance="evaluar_reglas",
+                    activa=True,
+                    expira_en=timezone.now() + timedelta(days=90),
+                    creado_por=admin_usuario,
+                )
 
         total_servicios = CatalogoServicio.objects.count()
         total_clientes = ClienteSAP.objects.count()

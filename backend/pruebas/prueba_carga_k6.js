@@ -12,7 +12,7 @@ export const options = {
 };
 
 const urlBase = __ENV.API_URL || "http://localhost:8000";
-const llaveApi = __ENV.API_KEY_FACTURACION || "llave-facturacion-local-reemplazar";
+const llaveApi = __ENV.API_KEY_FACTURACION || "";
 
 export default function () {
   const carga = JSON.stringify({

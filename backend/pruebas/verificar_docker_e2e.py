@@ -1,12 +1,16 @@
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 import requests
 
-BASE = "http://localhost:8000/api/v1"
-MAILPIT = "http://localhost:8025/api/v1"
-FRONT = "http://localhost:3000"
-LLAVE_API = "llave-facturacion-local-reemplazar"
+BASE = os.getenv("API_URL", "http://localhost:8000/api/v1")
+MAILPIT = os.getenv("MAILPIT_URL", "http://localhost:8025/api/v1")
+FRONT = os.getenv("FRONT_URL", "http://localhost:3000")
+LLAVE_API = os.getenv("API_KEY_FACTURACION", "")
+USR_SUPERVISOR = os.getenv("USUARIO_SUPERVISOR_INICIAL", "")
+USR_ASISTENTE = os.getenv("USUARIO_ASISTENTE_INICIAL", "")
+CLAVE_PRUEBA = os.getenv("CLAVE_USUARIOS_INICIALES", "")
 
 print("1) Verificando salud SQL + MongoDB...")
 r_salud = requests.get(f"{BASE}/salud/", timeout=5)
@@ -15,10 +19,10 @@ assert r_salud.status_code == 200
 assert r_salud.json()["base_relacional"]["conectado"] is True
 assert r_salud.json()["base_documental"]["conectado"] is True
 
-print("2) Probando login + MFA real en Mailpit para supervisor1...")
+print("2) Probando login + MFA real en Mailpit para supervisor...")
 r_sup_login = requests.post(
     f"{BASE}/usuarios/ingresar/",
-    json={"usuario": "supervisor1", "clave": "Password1."},
+    json={"usuario": USR_SUPERVISOR, "clave": CLAVE_PRUEBA},
     timeout=5,
 )
 assert r_sup_login.status_code == 200 and r_sup_login.json()["requiere_mfa"] is True
@@ -37,17 +41,17 @@ print(f"  Codigo OTP recibido en Mailpit: {codigo_otp}")
 
 r_mfa = requests.post(
     f"{BASE}/usuarios/verificar-mfa/",
-    json={"usuario": "supervisor1", "codigo": codigo_otp},
+    json={"usuario": USR_SUPERVISOR, "codigo": codigo_otp},
     timeout=5,
 )
 assert r_mfa.status_code == 200
 token_supervisor = r_mfa.json()["access"]
 print("  Supervisor autenticado con MFA OK.")
 
-print("3) Login asistente1 + creacion y aprobacion 4 ojos de cuota=1...")
+print("3) Login asistente + creacion y aprobacion 4 ojos de cuota=1...")
 r_asis = requests.post(
     f"{BASE}/usuarios/ingresar/",
-    json={"usuario": "asistente1", "clave": "Password1."},
+    json={"usuario": USR_ASISTENTE, "clave": CLAVE_PRUEBA},
     timeout=5,
 )
 assert r_asis.status_code == 200

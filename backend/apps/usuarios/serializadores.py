@@ -16,7 +16,7 @@ class VerificacionMFASerializador(serializers.Serializer):
 class CrearUsuarioSerializador(serializers.Serializer):
     usuario = serializers.CharField(max_length=150)
     correo = serializers.EmailField()
-    clave = serializers.CharField(min_length=8, write_only=True, required=False, default="Password1.")
+    clave = serializers.CharField(min_length=8, write_only=True)
     rol = serializers.ChoiceField(choices=RolUsuario.choices)
     cartera_asignada = serializers.CharField(max_length=120, required=False, default="")
 

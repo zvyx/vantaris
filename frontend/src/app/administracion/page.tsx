@@ -200,8 +200,8 @@ export default function PaginaAdministracion() {
               name="clave"
               type="password"
               required
-              defaultValue="Password1."
-              placeholder="Clave (por defecto Password1.)"
+              minLength={8}
+              placeholder="Clave inicial (min. 8 caracteres)"
               className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
             />
             <select name="rol" className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
