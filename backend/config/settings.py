@@ -102,6 +102,9 @@ else:
             "CONN_MAX_AGE": 60,
         }
     }
+    sslmode_pg = os.getenv("POSTGRES_SSLMODE", "").strip()
+    if sslmode_pg:
+        DATABASES["default"]["OPTIONS"] = {"sslmode": sslmode_pg}
 
 # hashing de claves con bcrypt
 PASSWORD_HASHERS = [
@@ -115,6 +118,7 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REST_FRAMEWORK = {
@@ -146,10 +150,24 @@ MONGO_DB = os.getenv("MONGO_DB", "msc03_auditoria")
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_HOST = os.getenv("SMTP_HOST", "msc-correo")
 EMAIL_PORT = int(os.getenv("SMTP_PORT", "1025"))
+EMAIL_HOST_USER = os.getenv("SMTP_USUARIO", "")
+EMAIL_HOST_PASSWORD = os.getenv("SMTP_CLAVE", "")
+EMAIL_USE_TLS = os.getenv("SMTP_USE_TLS", "False").lower() == "true"
+EMAIL_USE_SSL = os.getenv("SMTP_USE_SSL", "False").lower() == "true"
 EMAIL_TIMEOUT = 5
 DEFAULT_FROM_EMAIL = os.getenv("SMTP_REMITENTE", "no-responder@msc03.local")
 
+_origenes_extra = [
+    o.strip() for o in os.getenv("DJANGO_CORS_ORIGENES", "").split(",") if o.strip()
+]
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    *_origenes_extra,
 ]
+CSRF_TRUSTED_ORIGINS = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    *_origenes_extra,
+]
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
