@@ -59,7 +59,11 @@ export function MarcoAplicacion({ titulo, subtitulo, children }: PropiedadesMarc
 
           {sesion && (
             <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
-              Rol: {sesion.rol}
+              {sesion.rol === "ASISTENTE"
+                ? "Asistente Comercial"
+                : sesion.rol === "SUPERVISOR"
+                ? "Supervisor Comercial"
+                : "Administrador TI"}
             </span>
           )}
         </header>

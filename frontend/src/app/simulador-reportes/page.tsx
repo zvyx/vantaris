@@ -1,10 +1,16 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Activity, AlertCircle, Calculator, Download, History, RefreshCw } from "lucide-react";
+import { Activity, AlertCircle, Calculator, Download, History, RefreshCw, ShieldAlert } from "lucide-react";
 import { MarcoAplicacion } from "@/componentes/MarcoAplicacion";
-import { descargarCsvApi, peticionApi } from "@/servicios/clienteApi";
+import { descargarCsvApi, obtenerSesion, peticionApi, SesionUsuario } from "@/servicios/clienteApi";
 import { esquemaSimulacion } from "@/servicios/esquemas";
+
+const ETIQUETAS_ALCANCE: Record<string, string> = {
+  ESPECIFICO_SERVICIO: "Servicio especifico",
+  FAMILIA_SERVICIO: "Familia de servicios",
+  GLOBAL_CLIENTE: "Todos los servicios del cliente",
+};
 
 interface ResultadoSimulacion {
   aplicada: boolean;
@@ -59,6 +65,8 @@ export default function PaginaSimuladorReportes() {
   const [sapConsumos, setSapConsumos] = useState("");
   const [cargandoConsumos, setCargandoConsumos] = useState(false);
   const [errorConsumos, setErrorConsumos] = useState("");
+  const [rolUsuario, setRolUsuario] = useState<SesionUsuario["rol"] | null>(null);
+  const [verificado, setVerificado] = useState(false);
 
   async function cargarAuditoria() {
     const res = await peticionApi<EventoAuditoria[]>("/auditoria/ciclo-vida/");
@@ -83,8 +91,13 @@ export default function PaginaSimuladorReportes() {
   }
 
   useEffect(() => {
-    cargarAuditoria();
-    cargarConsumos("");
+    const sesion = obtenerSesion();
+    setRolUsuario(sesion?.rol || null);
+    setVerificado(true);
+    if (sesion && sesion.rol !== "ADMINISTRADOR") {
+      cargarAuditoria();
+      cargarConsumos("");
+    }
   }, []);
 
   async function manejarSimulacion(evento: FormEvent<HTMLFormElement>) {
@@ -139,13 +152,23 @@ export default function PaginaSimuladorReportes() {
   return (
     <MarcoAplicacion
       titulo="Simulador Tarifario y Reportes"
-      subtitulo="Prueba determinista de precedencia sin descontar cuotas y exportacion controlada por cartera"
+      subtitulo="Prueba previa de calculo sin afectar cuotas y consulta de historial comercial"
     >
+      {verificado && rolUsuario === "ADMINISTRADOR" ? (
+        <section className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
+          <ShieldAlert className="w-8 h-8 mx-auto text-amber-600" aria-hidden="true" />
+          <h2 className="text-sm font-bold text-[#0F2A4A]">Modulo comercial restringido</h2>
+          <p className="text-xs text-slate-600">
+            El Simulador y los Reportes Comerciales corresponden a los perfiles Asistente y Supervisor.
+          </p>
+        </section>
+      ) : (
+        <>
       {/* tarjeta 1: simulador */}
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
           <Calculator className="w-4 h-4 text-[#0F2A4A]" aria-hidden="true" />
-          <h2 className="text-sm font-bold text-[#0F2A4A]">Simulador de Evaluacion (Dry-Run)</h2>
+          <h2 className="text-sm font-bold text-[#0F2A4A]">Simulador de Tarifas (Prueba sin cobro)</h2>
         </div>
 
         {errorSim && (
@@ -213,8 +236,11 @@ export default function PaginaSimuladorReportes() {
               </strong>
             </div>
             <div>
-              <span className="text-slate-500 block">Nivel Precedencia</span>
-              <strong className="text-slate-800">{resultado.nivel_precedencia || "Tarifa base"}</strong>
+              <span className="text-slate-500 block">Alcance Aplicado</span>
+              <strong className="text-slate-800">
+                {(resultado.nivel_precedencia && ETIQUETAS_ALCANCE[resultado.nivel_precedencia]) ||
+                  "Tarifa base"}
+              </strong>
             </div>
             <div>
               <span className="text-slate-500 block">Tarifa Base / Descuento</span>
@@ -235,7 +261,7 @@ export default function PaginaSimuladorReportes() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-[#0F2A4A]" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-[#0F2A4A]">Bitacora de Ciclo de Vida (Append-Only)</h2>
+            <h2 className="text-sm font-bold text-[#0F2A4A]">Historial de Cambios en Condiciones</h2>
           </div>
 
           <div className="flex items-center gap-2">
@@ -300,12 +326,12 @@ export default function PaginaSimuladorReportes() {
         )}
       </section>
 
-      {/* tarjeta 3: consulta de logs de consumo en mongodb */}
+      {/* tarjeta 3: consulta de evaluaciones enviadas por facturacion */}
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <Activity className="w-4 h-4 text-[#0F2A4A]" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-[#0F2A4A]">Logs de Consumo del Motor (MongoDB)</h2>
+            <h2 className="text-sm font-bold text-[#0F2A4A]">Evaluaciones del Sistema de Facturacion</h2>
           </div>
 
           <form
@@ -349,7 +375,8 @@ export default function PaginaSimuladorReportes() {
 
         {consumos.length === 0 ? (
           <p className="text-xs text-slate-500 py-6 text-center">
-            No existen consumos registrados en MongoDB para el filtro actual.
+            Aun no hay evaluaciones enviadas por el sistema externo de Facturacion. Esta seccion
+            solo registra cobros externos reales, no simulaciones ni creacion de condiciones.
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -358,10 +385,10 @@ export default function PaginaSimuladorReportes() {
                 <tr className="border-b border-slate-200 text-slate-500 uppercase">
                   <th className="py-2 px-3">Fecha</th>
                   <th className="py-2 px-3">SAP / Servicio</th>
-                  <th className="py-2 px-3">Evaluacion</th>
+                  <th className="py-2 px-3">Resultado</th>
                   <th className="py-2 px-3">Tarifa (USD)</th>
-                  <th className="py-2 px-3">Consumidor / Latencia</th>
-                  <th className="py-2 px-3">HTTP</th>
+                  <th className="py-2 px-3">Sistema Origen</th>
+                  <th className="py-2 px-3">Estado</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -370,6 +397,10 @@ export default function PaginaSimuladorReportes() {
                   const fechaTexto = log.fecha
                     ? String(log.fecha).slice(0, 19).replace("T", " ")
                     : "-";
+                  const alcanceLegible =
+                    (log.evaluacion?.nivel_precedencia &&
+                      ETIQUETAS_ALCANCE[log.evaluacion.nivel_precedencia]) ||
+                    "";
                   return (
                     <tr key={log.transaccion_id || `log-${idx}`} className="hover:bg-slate-50">
                       <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{fechaTexto}</td>
@@ -391,9 +422,9 @@ export default function PaginaSimuladorReportes() {
                         >
                           {aplicada ? "APLICADA" : log.evaluacion?.motivo || "SIN DESCUENTO"}
                         </span>
-                        {log.evaluacion?.nivel_precedencia && (
+                        {alcanceLegible && (
                           <span className="block text-[11px] text-slate-500 mt-0.5">
-                            {log.evaluacion.nivel_precedencia}
+                            {alcanceLegible}
                           </span>
                         )}
                       </td>
@@ -410,13 +441,10 @@ export default function PaginaSimuladorReportes() {
                         )}
                       </td>
                       <td className="py-2 px-3 text-slate-600">
-                        <span className="block">{log.sistema_consumidor || "-"}</span>
-                        <span className="text-slate-400 font-mono">
-                          {log.tiempo_ms !== undefined ? `${log.tiempo_ms} ms` : "-"}
-                        </span>
+                        <span className="block">{log.sistema_consumidor || "Facturacion"}</span>
                       </td>
-                      <td className="py-2 px-3 font-mono font-semibold text-slate-700">
-                        {log.estado_http ?? "-"}
+                      <td className="py-2 px-3 font-semibold text-slate-700">
+                        {log.estado_http === 200 ? "Procesada" : "Con observacion"}
                       </td>
                     </tr>
                   );
@@ -426,6 +454,8 @@ export default function PaginaSimuladorReportes() {
           </div>
         )}
       </section>
+        </>
+      )}
     </MarcoAplicacion>
   );
 }

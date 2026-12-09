@@ -21,12 +21,18 @@ interface PropiedadesBarra {
 }
 
 const ELEMENTOS_MENU = [
-  { href: "/", etiqueta: "Resumen", icono: LayoutDashboard, roles: ["ASISTENTE", "SUPERVISOR", "ADMINISTRADOR"] },
-  { href: "/condiciones", etiqueta: "Condiciones", icono: FilePlus2, roles: ["ASISTENTE", "SUPERVISOR", "ADMINISTRADOR"] },
-  { href: "/aprobaciones", etiqueta: "Aprobaciones 4 Ojos", icono: CheckSquare, roles: ["SUPERVISOR", "ADMINISTRADOR", "ASISTENTE"] },
-  { href: "/simulador-reportes", etiqueta: "Simulador y Reportes", icono: Calculator, roles: ["ASISTENTE", "SUPERVISOR", "ADMINISTRADOR"] },
+  { href: "/", etiqueta: "Inicio", icono: LayoutDashboard, roles: ["ASISTENTE", "SUPERVISOR", "ADMINISTRADOR"] },
+  { href: "/condiciones", etiqueta: "Condiciones", icono: FilePlus2, roles: ["ASISTENTE", "SUPERVISOR"] },
+  { href: "/aprobaciones", etiqueta: "Aprobaciones", icono: CheckSquare, roles: ["SUPERVISOR"] },
+  { href: "/simulador-reportes", etiqueta: "Simulador y Reportes", icono: Calculator, roles: ["ASISTENTE", "SUPERVISOR"] },
   { href: "/administracion", etiqueta: "Administracion", icono: ShieldCheck, roles: ["ADMINISTRADOR"] },
 ];
+
+const ETIQUETA_ROL: Record<SesionUsuario["rol"], string> = {
+  ASISTENTE: "Asistente Comercial",
+  SUPERVISOR: "Supervisor Comercial",
+  ADMINISTRADOR: "Administrador TI",
+};
 
 export function BarraLateral({ sesion, abiertaMovil, cerrarMovil }: PropiedadesBarra) {
   const rutaActual = usePathname();
@@ -56,7 +62,7 @@ export function BarraLateral({ sesion, abiertaMovil, cerrarMovil }: PropiedadesB
       <div className="flex items-center justify-between px-5 py-5 border-b border-white/10">
         <div>
           <span className="text-xs font-semibold tracking-wider uppercase text-amber-400">
-            MSC Chile · Vantaris
+            MSC Chile
           </span>
           <h2 className="text-base font-bold tracking-tight text-white mt-0.5">
             MSC-03 Condiciones
@@ -101,7 +107,7 @@ export function BarraLateral({ sesion, abiertaMovil, cerrarMovil }: PropiedadesB
           <div className="space-y-3">
             <div className="text-xs">
               <p className="font-semibold text-white truncate">{sesion.usuario}</p>
-              <p className="text-amber-300 mt-0.5">{sesion.rol}</p>
+              <p className="text-amber-300 mt-0.5">{ETIQUETA_ROL[sesion.rol] || sesion.rol}</p>
             </div>
             <button
               type="button"

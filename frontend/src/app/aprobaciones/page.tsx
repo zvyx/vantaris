@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, XCircle, Inbox } from "lucide-react";
+import { AlertCircle, CheckCircle2, Inbox, ShieldAlert, XCircle } from "lucide-react";
 import { MarcoAplicacion } from "@/componentes/MarcoAplicacion";
-import { peticionApi } from "@/servicios/clienteApi";
+import { obtenerSesion, peticionApi, SesionUsuario } from "@/servicios/clienteApi";
 
 interface ReglaPendiente {
   id: string;
@@ -26,6 +26,8 @@ export default function PaginaAprobaciones() {
   const [reglaRechazo, setReglaRechazo] = useState<string | null>(null);
   const [motivoRechazo, setMotivoRechazo] = useState("");
   const [procesando, setProcesando] = useState(false);
+  const [rolUsuario, setRolUsuario] = useState<SesionUsuario["rol"] | null>(null);
+  const [verificado, setVerificado] = useState(false);
 
   async function cargarPendientes() {
     setError("");
@@ -38,7 +40,12 @@ export default function PaginaAprobaciones() {
   }
 
   useEffect(() => {
-    cargarPendientes();
+    const sesion = obtenerSesion();
+    setRolUsuario(sesion?.rol || null);
+    setVerificado(true);
+    if (sesion?.rol === "SUPERVISOR") {
+      cargarPendientes();
+    }
   }, []);
 
   async function aprobar(id: string) {
@@ -52,7 +59,7 @@ export default function PaginaAprobaciones() {
       setError(res.error || "no se pudo aprobar la condicion");
       return;
     }
-    setMensaje("Regla aprobada y activada en el motor con registro en auditoria.");
+    setMensaje("Condicion aprobada y disponible para facturacion.");
     cargarPendientes();
   }
 
@@ -75,7 +82,7 @@ export default function PaginaAprobaciones() {
       setError(res.error || "no se pudo rechazar la condicion");
       return;
     }
-    setMensaje("Regla rechazada con observaciones registradas en auditoria.");
+    setMensaje("Condicion rechazada con las observaciones ingresadas.");
     setReglaRechazo(null);
     setMotivoRechazo("");
     cargarPendientes();
@@ -83,9 +90,19 @@ export default function PaginaAprobaciones() {
 
   return (
     <MarcoAplicacion
-      titulo="Bandeja de Aprobacion 4 Ojos"
-      subtitulo="Revision del Supervisor Comercial: aprobar reglas o rechazar con observacion obligatoria"
+      titulo="Aprobaciones Pendientes"
+      subtitulo="Revision del Supervisor Comercial para autorizar o rechazar condiciones antes de su vigencia"
     >
+      {verificado && rolUsuario !== "SUPERVISOR" ? (
+        <section className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
+          <ShieldAlert className="w-8 h-8 mx-auto text-amber-600" aria-hidden="true" />
+          <h2 className="text-sm font-bold text-[#0F2A4A]">Acceso exclusivo del Supervisor Comercial</h2>
+          <p className="text-xs text-slate-600">
+            Solo el Supervisor Comercial puede aprobar o rechazar condiciones comerciales pendientes.
+          </p>
+        </section>
+      ) : (
+        <>
       {error && (
         <div
           role="alert"
@@ -160,7 +177,7 @@ export default function PaginaAprobaciones() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-600">
-                  <strong>Alcance:</strong> {item.servicio || item.familia_servicio || "Global cliente"}
+                  <strong>Alcance:</strong> {item.servicio || item.familia_servicio || "Todos los servicios"}
                 </p>
                 <p className="text-xs text-slate-600">
                   <strong>Modalidad:</strong>{" "}
@@ -202,6 +219,8 @@ export default function PaginaAprobaciones() {
             </article>
           ))}
         </div>
+      )}
+        </>
       )}
     </MarcoAplicacion>
   );

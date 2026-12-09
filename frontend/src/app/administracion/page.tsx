@@ -1,9 +1,9 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Users, Key, AlertCircle, CheckCircle2, UserX } from "lucide-react";
+import { Users, Key, AlertCircle, CheckCircle2, ShieldAlert, UserX } from "lucide-react";
 import { MarcoAplicacion } from "@/componentes/MarcoAplicacion";
-import { obtenerSesion, peticionApi } from "@/servicios/clienteApi";
+import { obtenerSesion, peticionApi, SesionUsuario } from "@/servicios/clienteApi";
 
 interface UsuarioPerfil {
   id: string;
@@ -30,6 +30,8 @@ export default function PaginaAdministracion() {
   const [error, setError] = useState("");
   const [exito, setExito] = useState("");
   const [usuarioActual, setUsuarioActual] = useState("");
+  const [rolUsuario, setRolUsuario] = useState<SesionUsuario["rol"] | null>(null);
+  const [verificado, setVerificado] = useState(false);
   const [procesandoUsuarioId, setProcesandoUsuarioId] = useState<string | null>(null);
   const [usuarioConfirmarBaja, setUsuarioConfirmarBaja] = useState<UsuarioPerfil | null>(null);
 
@@ -49,8 +51,13 @@ export default function PaginaAdministracion() {
   }
 
   useEffect(() => {
-    setUsuarioActual(obtenerSesion()?.usuario || "");
-    cargarDatos();
+    const sesion = obtenerSesion();
+    setUsuarioActual(sesion?.usuario || "");
+    setRolUsuario(sesion?.rol || null);
+    setVerificado(true);
+    if (sesion?.rol === "ADMINISTRADOR") {
+      cargarDatos();
+    }
   }, []);
 
   // actualiza el rol rbac de un perfil existente mediante patch
@@ -136,9 +143,19 @@ export default function PaginaAdministracion() {
 
   return (
     <MarcoAplicacion
-      titulo="Administracion de Roles y Llaves API"
-      subtitulo="Gestion RBAC exclusiva del Administrador TI y rotacion de credenciales de Facturacion"
+      titulo="Administracion de Cuentas y Credenciales"
+      subtitulo="Gestion de usuarios, perfiles de acceso y rotacion de llaves para facturacion"
     >
+      {verificado && rolUsuario !== "ADMINISTRADOR" ? (
+        <section className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
+          <ShieldAlert className="w-8 h-8 mx-auto text-amber-600" aria-hidden="true" />
+          <h2 className="text-sm font-bold text-[#0F2A4A]">Acceso exclusivo del Administrador TI</h2>
+          <p className="text-xs text-slate-600">
+            Solo el perfil Administrador TI puede crear cuentas, modificar perfiles o rotar llaves API.
+          </p>
+        </section>
+      ) : (
+        <>
       {error && (
         <div
           role="alert"
@@ -161,7 +178,7 @@ export default function PaginaAdministracion() {
         <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
             <Users className="w-4 h-4 text-[#0F2A4A]" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-[#0F2A4A]">Usuarios y Roles RBAC</h2>
+            <h2 className="text-sm font-bold text-[#0F2A4A]">Cuentas de Usuario y Perfiles</h2>
           </div>
 
           <form onSubmit={crearUsuario} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -343,6 +360,8 @@ export default function PaginaAdministracion() {
           </ul>
         </section>
       </div>
+        </>
+      )}
     </MarcoAplicacion>
   );
 }

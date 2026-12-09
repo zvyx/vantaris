@@ -1,9 +1,9 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { AlertCircle, Ban, CheckCircle2, Inbox, PlusCircle, Search } from "lucide-react";
+import { AlertCircle, Ban, CheckCircle2, Inbox, PlusCircle, Search, ShieldAlert } from "lucide-react";
 import { MarcoAplicacion } from "@/componentes/MarcoAplicacion";
-import { obtenerSesion, peticionApi } from "@/servicios/clienteApi";
+import { obtenerSesion, peticionApi, SesionUsuario } from "@/servicios/clienteApi";
 import { esquemaCondicion } from "@/servicios/esquemas";
 
 interface ClienteItem {
@@ -50,17 +50,24 @@ export default function PaginaCondiciones() {
   const [filtroServicio, setFiltroServicio] = useState("");
   const [filtroSap, setFiltroSap] = useState("");
   const [sapSeleccionado, setSapSeleccionado] = useState("");
+  const [servicioSeleccionado, setServicioSeleccionado] = useState("");
+  const [familiaSeleccionada, setFamiliaSeleccionada] = useState("");
   const [modalidad, setModalidad] = useState<"FREE_100" | "CUOTA_CANTIDAD" | "DESCUENTO_PCT">("FREE_100");
   const [errorForm, setErrorForm] = useState("");
   const [errorCarga, setErrorCarga] = useState("");
   const [exito, setExito] = useState("");
   const [guardando, setGuardando] = useState(false);
-  const [esSupervisor, setEsSupervisor] = useState(false);
+  const [rolUsuario, setRolUsuario] = useState<SesionUsuario["rol"] | null>(null);
+  const [verificado, setVerificado] = useState(false);
   const [reglaRevocar, setReglaRevocar] = useState<ReglaItem | null>(null);
   const [motivoRevocacion, setMotivoRevocacion] = useState("");
   const [procesandoRevocacion, setProcesandoRevocacion] = useState(false);
   const [errorTabla, setErrorTabla] = useState("");
   const [exitoTabla, setExitoTabla] = useState("");
+
+  const esAsistente = rolUsuario === "ASISTENTE";
+  const esSupervisor = rolUsuario === "SUPERVISOR";
+  const esAdministrador = rolUsuario === "ADMINISTRADOR";
 
   async function cargarTodo() {
     setErrorCarga("");
@@ -83,8 +90,12 @@ export default function PaginaCondiciones() {
   }
 
   useEffect(() => {
-    setEsSupervisor(obtenerSesion()?.rol === "SUPERVISOR");
-    cargarTodo();
+    const sesion = obtenerSesion();
+    setRolUsuario(sesion?.rol || null);
+    setVerificado(true);
+    if (sesion && sesion.rol !== "ADMINISTRADOR") {
+      cargarTodo();
+    }
   }, []);
 
   // ejecuta baja logica de una regla aprobada mediante delete en el backend
@@ -104,7 +115,7 @@ export default function PaginaCondiciones() {
       return;
     }
 
-    setExitoTabla(`Regla del cliente SAP ${reglaRevocar.cliente} revocada logicamente y registrada en auditoria.`);
+    setExitoTabla(`Condicion del cliente SAP ${reglaRevocar.cliente} revocada y registrada en el historial.`);
     setReglaRevocar(null);
     setMotivoRevocacion("");
     cargarTodo();
@@ -131,8 +142,8 @@ export default function PaginaCondiciones() {
     const datosCrudos = {
       cliente: String(form.get("cliente") || ""),
       contrato: String(form.get("contrato") || ""),
-      servicio: String(form.get("servicio") || ""),
-      familia_servicio: String(form.get("familia_servicio") || ""),
+      servicio: servicioSeleccionado,
+      familia_servicio: familiaSeleccionada,
       modalidad,
       valor_descuento: String(form.get("valor_descuento") || ""),
       cuota_limite: String(form.get("cuota_limite") || ""),
@@ -148,11 +159,11 @@ export default function PaginaCondiciones() {
 
     // valida estado del cliente antes de enviar
     if (sapSeleccionado && !clienteEncontrado) {
-      setErrorForm("el codigo sap ingresado no existe en el maestro de clientes (404)");
+      setErrorForm("el codigo sap ingresado no existe en el maestro de clientes");
       return;
     }
     if (clienteEncontrado && clienteEncontrado.estado === "INACTIVO") {
-      setErrorForm("el cliente sap esta inactivo o suspendido comercialmente (422)");
+      setErrorForm("el cliente sap esta inactivo o suspendido comercialmente");
       return;
     }
 
@@ -184,9 +195,12 @@ export default function PaginaCondiciones() {
       return;
     }
 
-    setExito("Condicion comercial creada en estado BORRADOR y registrada en auditoria.");
+    setExito("Condicion comercial creada en estado borrador y enviada a revision del Supervisor.");
     evento.currentTarget.reset();
     setSapSeleccionado("");
+    setServicioSeleccionado("");
+    setFamiliaSeleccionada("");
+    setFiltroServicio("");
     cargarTodo();
   }
 
@@ -197,24 +211,40 @@ export default function PaginaCondiciones() {
   return (
     <MarcoAplicacion
       titulo="Condiciones Comerciales Especiales"
-      subtitulo="Creacion de reglas en estado borrador por Codigo SAP (10 digitos) y consulta de cartera"
+      subtitulo={
+        esSupervisor
+          ? "Consulta de condiciones por Codigo SAP y revocacion de condiciones aprobadas"
+          : "Creacion de condiciones por Codigo SAP (10 digitos) y consulta de cartera"
+      }
     >
-      {errorCarga && (
-        <div
-          role="alert"
-          className="flex items-center gap-2.5 p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm"
-        >
-          <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
-          <span>{errorCarga}</span>
-        </div>
-      )}
+      {verificado && esAdministrador ? (
+        <section className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
+          <ShieldAlert className="w-8 h-8 mx-auto text-amber-600" aria-hidden="true" />
+          <h2 className="text-sm font-bold text-[#0F2A4A]">Seccion comercial restringida</h2>
+          <p className="text-xs text-slate-600">
+            El perfil de Administrador TI gestiona cuentas y credenciales desde Administracion, sin
+            crear ni aprobar condiciones comerciales.
+          </p>
+        </section>
+      ) : (
+        <>
+          {errorCarga && (
+            <div
+              role="alert"
+              className="flex items-center gap-2.5 p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm"
+            >
+              <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+              <span>{errorCarga}</span>
+            </div>
+          )}
 
-      {/* tarjeta 1: formulario de creacion con validacion reactiva */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-          <PlusCircle className="w-4 h-4 text-[#0F2A4A]" aria-hidden="true" />
-          <h2 className="text-sm font-bold text-[#0F2A4A]">Nueva Condicion Comercial (Borrador)</h2>
-        </div>
+          {/* tarjeta 1: formulario de creacion visible solo para el asistente comercial */}
+          {esAsistente && (
+            <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+                <PlusCircle className="w-4 h-4 text-[#0F2A4A]" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-[#0F2A4A]">Nueva Condicion Comercial</h2>
+              </div>
 
         {errorForm && (
           <div
@@ -261,19 +291,24 @@ export default function PaginaCondiciones() {
             <label htmlFor="contrato" className="block text-xs font-semibold text-slate-700 mb-1">
               Contrato Marco
             </label>
-            <select
-              id="contrato"
-              name="contrato"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
-            >
-              <option value="">Seleccione contrato...</option>
-              {(contratosDelCliente.length > 0 ? contratosDelCliente : contratos).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.numero_contrato} ({c.cliente})
-                </option>
-              ))}
-            </select>
-          </div>
+              <select
+                id="contrato"
+                name="contrato"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+              >
+                <option value="">Seleccione contrato...</option>
+                {(contratosDelCliente.length > 0 ? contratosDelCliente : contratos).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.numero_contrato} ({c.cliente})
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-slate-500 mt-1">
+                {sapSeleccionado.trim().length === 10
+                  ? `Contratos vigentes del cliente SAP (${contratosDelCliente.length} disponible/s)`
+                  : "Ingrese un Codigo SAP de 10 digitos para filtrar sus contratos"}
+              </p>
+            </div>
 
           <div>
             <label htmlFor="modalidad" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -301,22 +336,35 @@ export default function PaginaCondiciones() {
             <input
               type="text"
               value={filtroServicio}
+              disabled={Boolean(familiaSeleccionada)}
               onChange={(e) => setFiltroServicio(e.target.value)}
               placeholder="Buscar servicio o codigo..."
-              className="w-full px-3 py-1.5 mb-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+              className="w-full px-3 py-1.5 mb-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A] disabled:bg-slate-100 disabled:text-slate-400"
             />
             <select
               id="servicio"
               name="servicio"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+              value={servicioSeleccionado}
+              disabled={Boolean(familiaSeleccionada)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setServicioSeleccionado(val);
+                if (val) setFamiliaSeleccionada("");
+              }}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A] disabled:bg-slate-100 disabled:text-slate-400"
             >
-              <option value="">Ninguno (aplica a familia o global)</option>
+              <option value="">Ninguno (usar familia o todos los servicios)</option>
               {serviciosFiltrados.map((s) => (
                 <option key={s.codigo_servicio} value={s.codigo_servicio}>
                   {s.codigo_servicio} · {s.nombre} (US$ {s.tarifa_base_usd})
                 </option>
               ))}
             </select>
+            {familiaSeleccionada && (
+              <p className="text-[11px] text-amber-700 mt-1">
+                Bloqueado: ya selecciono una familia de servicios (son opciones excluyentes).
+              </p>
+            )}
           </div>
 
           <div>
@@ -326,15 +374,30 @@ export default function PaginaCondiciones() {
             <select
               id="familia_servicio"
               name="familia_servicio"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+              value={familiaSeleccionada}
+              disabled={Boolean(servicioSeleccionado)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setFamiliaSeleccionada(val);
+                if (val) {
+                  setServicioSeleccionado("");
+                  setFiltroServicio("");
+                }
+              }}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A] disabled:bg-slate-100 disabled:text-slate-400"
             >
-              <option value="">Ninguna (regla global cliente)</option>
+              <option value="">Ninguna (todos los servicios del cliente)</option>
               <option value="Familia 1">Familia 1</option>
               <option value="Familia 2">Familia 2</option>
               <option value="Familia 3">Familia 3</option>
               <option value="Familia 4">Familia 4</option>
               <option value="Familia 5">Familia 5</option>
             </select>
+            {servicioSeleccionado && (
+              <p className="text-[11px] text-amber-700 mt-1">
+                Bloqueado: ya selecciono un servicio especifico (son opciones excluyentes).
+              </p>
+            )}
           </div>
 
           {modalidad === "DESCUENTO_PCT" && (
@@ -403,6 +466,7 @@ export default function PaginaCondiciones() {
           </div>
         </form>
       </section>
+          )}
 
       {/* tarjeta 2: listado de reglas con estado vacio */}
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
@@ -447,33 +511,33 @@ export default function PaginaCondiciones() {
                 {reglaRevocar.servicio || reglaRevocar.familia_servicio || "Global cliente"}
               </span>
             </div>
-            <input
-              type="text"
-              value={motivoRevocacion}
-              onChange={(e) => setMotivoRevocacion(e.target.value)}
-              placeholder="Motivo de revocacion (opcional, registrado en auditoria)"
-              className="w-full px-3 py-2 text-xs bg-white border border-red-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setReglaRevocar(null);
-                  setMotivoRevocacion("");
-                }}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors duration-150"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={procesandoRevocacion}
-                onClick={confirmarRevocacion}
-                className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-60 transition-colors duration-150"
-              >
-                {procesandoRevocacion ? "Revocando..." : "Confirmar baja logica"}
-              </button>
-            </div>
+              <input
+                type="text"
+                value={motivoRevocacion}
+                onChange={(e) => setMotivoRevocacion(e.target.value)}
+                placeholder="Motivo de revocacion (opcional)"
+                className="w-full px-3 py-2 text-xs bg-white border border-red-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReglaRevocar(null);
+                    setMotivoRevocacion("");
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors duration-150"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={procesandoRevocacion}
+                  onClick={confirmarRevocacion}
+                  className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-60 transition-colors duration-150"
+                >
+                  {procesandoRevocacion ? "Revocando..." : "Confirmar revocacion"}
+                </button>
+              </div>
           </div>
         )}
 
@@ -502,7 +566,7 @@ export default function PaginaCondiciones() {
                   <tr key={r.id} className="hover:bg-slate-50">
                     <td className="py-2.5 px-3 font-mono font-semibold text-[#0F2A4A]">{r.cliente}</td>
                     <td className="py-2.5 px-3">
-                      {r.servicio || r.familia_servicio || "Global cliente"}
+                      {r.servicio || r.familia_servicio || "Todos los servicios"}
                     </td>
                     <td className="py-2.5 px-3">
                       {r.modalidad === "FREE_100" && "100% Free"}
@@ -554,6 +618,8 @@ export default function PaginaCondiciones() {
           </div>
         )}
       </section>
+        </>
+      )}
     </MarcoAplicacion>
   );
 }
