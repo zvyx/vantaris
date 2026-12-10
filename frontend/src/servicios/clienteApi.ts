@@ -142,3 +142,45 @@ export async function descargarCsvApi(ruta: string): Promise<{ ok: boolean; erro
     return { ok: false, error: "no hay conexion con el servidor para exportar el archivo" };
   }
 }
+
+export async function subirArchivoApi<T>(
+  ruta: string,
+  formData: FormData
+): Promise<RespuestaApi<T>> {
+  const sesion = obtenerSesion();
+  const cabeceras: Record<string, string> = {};
+  if (sesion?.access) {
+    cabeceras["Authorization"] = `Bearer ${sesion.access}`;
+  }
+  try {
+    const respuesta = await fetch(`${URL_BASE_API}${ruta}`, {
+      method: "POST",
+      headers: cabeceras,
+      body: formData,
+    });
+    let cuerpo: unknown = null;
+    try {
+      cuerpo = await respuesta.json();
+    } catch {
+      cuerpo = null;
+    }
+    if (!respuesta.ok) {
+      if (respuesta.status === 401) {
+        limpiarSesion();
+      }
+      return {
+        ok: false,
+        estado: respuesta.status,
+        error: extraerMensajeError(cuerpo, respuesta.status),
+        datos: cuerpo as T,
+      };
+    }
+    return { ok: true, estado: respuesta.status, datos: cuerpo as T };
+  } catch {
+    return {
+      ok: false,
+      estado: 0,
+      error: "no hay conexion con el servidor api para subir el archivo",
+    };
+  }
+}

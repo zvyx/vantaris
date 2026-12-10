@@ -1,10 +1,10 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Users, Key, AlertCircle, CheckCircle2, ShieldAlert, UserX } from "lucide-react";
+import { Users, Key, AlertCircle, CheckCircle2, ShieldAlert, UserX, Upload, Download } from "lucide-react";
 import { MarcoAplicacion } from "@/componentes/MarcoAplicacion";
 import { PanelAuditoriaLogs } from "@/componentes/PanelAuditoriaLogs";
-import { obtenerSesion, peticionApi, SesionUsuario } from "@/servicios/clienteApi";
+import { obtenerSesion, peticionApi, SesionUsuario, subirArchivoApi } from "@/servicios/clienteApi";
 
 interface UsuarioPerfil {
   id: string;
@@ -24,6 +24,14 @@ interface LlaveApi {
   llave_plana?: string;
 }
 
+interface ResumenImportacionCsv {
+  clientes_creados: number;
+  clientes_actualizados: number;
+  contratos_creados: number;
+  contratos_actualizados: number;
+  errores: { fila: number; error: string }[];
+}
+
 export default function PaginaAdministracion() {
   const [usuarios, setUsuarios] = useState<UsuarioPerfil[]>([]);
   const [llaves, setLlaves] = useState<LlaveApi[]>([]);
@@ -35,6 +43,9 @@ export default function PaginaAdministracion() {
   const [verificado, setVerificado] = useState(false);
   const [procesandoUsuarioId, setProcesandoUsuarioId] = useState<string | null>(null);
   const [usuarioConfirmarBaja, setUsuarioConfirmarBaja] = useState<UsuarioPerfil | null>(null);
+  const [archivoCsv, setArchivoCsv] = useState<File | null>(null);
+  const [importandoCsv, setImportandoCsv] = useState(false);
+  const [resumenCsv, setResumenCsv] = useState<ResumenImportacionCsv | null>(null);
 
   async function cargarDatos() {
     setError("");
@@ -140,6 +151,47 @@ export default function PaginaAdministracion() {
     }
     setLlaveNueva(res.datos.llave_plana || "");
     cargarDatos();
+  }
+
+  function descargarPlantillaCsv() {
+    const plantilla =
+      "codigo_sap;nombre_holding;razon_social;rut;estado_cliente;numero_contrato;fecha_inicio;fecha_termino;estado_contrato\n" +
+      "0004100001;Empresas CMPC;CMPC Celulosa S.A.;90222000-4;ACTIVO;CTR-CMPC-01;2026-01-01;2026-12-31;VIGENTE\n";
+    const blob = new Blob([plantilla], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "plantilla_clientes_contratos_sap.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function manejarImportacionCsv(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (!archivoCsv) {
+      setError("seleccione un archivo csv antes de importar");
+      return;
+    }
+    setError("");
+    setExito("");
+    setResumenCsv(null);
+    const formData = new FormData();
+    formData.append("archivo", archivoCsv);
+    setImportandoCsv(true);
+    const res = await subirArchivoApi<ResumenImportacionCsv>("/clientes/importar-csv/", formData);
+    setImportandoCsv(false);
+    if (!res.ok || !res.datos) {
+      setError(res.error || "no fue posible importar el archivo csv");
+      return;
+    }
+    setResumenCsv(res.datos);
+    setArchivoCsv(null);
+    evento.currentTarget.reset();
+    setExito(
+      `Importacion completada: ${res.datos.clientes_creados} clientes creados, ${res.datos.clientes_actualizados} actualizados, ${res.datos.contratos_creados} contratos creados.`
+    );
   }
 
   return (
@@ -361,6 +413,87 @@ export default function PaginaAdministracion() {
           </ul>
         </section>
       </div>
+
+      {/* importacion masiva de maestros sap */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <Upload className="w-4 h-4 text-[#0F2A4A]" aria-hidden="true" />
+            <h2 className="text-sm font-bold text-[#0F2A4A]">
+              Importacion Masiva SAP (Clientes y Contratos CSV)
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={descargarPlantillaCsv}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Descargar plantilla CSV</span>
+          </button>
+        </div>
+
+        <p className="text-xs text-slate-600">
+          Suba un archivo CSV exportado desde SAP (separado por coma o punto y coma) con columnas{" "}
+          <code className="font-mono bg-slate-100 px-1 rounded">
+            codigo_sap, nombre_holding, razon_social, rut, estado_cliente, numero_contrato,
+            fecha_inicio, fecha_termino, estado_contrato
+          </code>
+          .
+        </p>
+
+        <form onSubmit={manejarImportacionCsv} className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => setArchivoCsv(e.target.files?.[0] || null)}
+            className="text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-[#0F2A4A] hover:file:bg-slate-200"
+          />
+          <button
+            type="submit"
+            disabled={importandoCsv || !archivoCsv}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F2A4A] hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-50 transition-colors duration-150"
+          >
+            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{importandoCsv ? "Importando..." : "Importar CSV SAP"}</span>
+          </button>
+        </form>
+
+        {resumenCsv && (
+          <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <span className="text-slate-500 block">Clientes nuevos</span>
+                <strong className="text-emerald-700 text-sm">{resumenCsv.clientes_creados}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Clientes actualizados</span>
+                <strong className="text-[#0F2A4A] text-sm">{resumenCsv.clientes_actualizados}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Contratos nuevos</span>
+                <strong className="text-emerald-700 text-sm">{resumenCsv.contratos_creados}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Contratos actualizados</span>
+                <strong className="text-[#0F2A4A] text-sm">{resumenCsv.contratos_actualizados}</strong>
+              </div>
+            </div>
+            {resumenCsv.errores.length > 0 && (
+              <div className="pt-2 border-t border-slate-200 text-red-700">
+                <strong>Filas observadas ({resumenCsv.errores.length}):</strong>
+                <ul className="list-disc ml-5 mt-1 space-y-0.5">
+                  {resumenCsv.errores.slice(0, 10).map((err, idx) => (
+                    <li key={idx}>
+                      Fila {err.fila}: {err.error}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       <PanelAuditoriaLogs
         permitirExportarCsv={true}

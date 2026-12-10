@@ -338,15 +338,23 @@ export default function PaginaCondiciones() {
               id="cliente"
               name="cliente"
               type="text"
+              list="lista-clientes-sap"
               maxLength={10}
               value={sapSeleccionado}
               onChange={(e) => {
                 setSapSeleccionado(e.target.value);
                 setContratoSeleccionado("");
               }}
-              placeholder="0001004589"
+              placeholder="Buscar SAP o empresa..."
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
             />
+            <datalist id="lista-clientes-sap">
+              {clientes.map((c) => (
+                <option key={c.codigo_sap} value={c.codigo_sap}>
+                  {c.razon_social} · {c.nombre_holding} ({c.estado})
+                </option>
+              ))}
+            </datalist>
             {sapSeleccionado.length === 10 && (
               <p className={`text-xs mt-1 ${clienteEncontrado ? "text-emerald-700" : "text-red-600"}`}>
                 {clienteEncontrado

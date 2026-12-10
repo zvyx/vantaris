@@ -1,4 +1,6 @@
+from django.core.exceptions import ValidationError
 from rest_framework import status
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.clientes.serializadores import ClienteSAPSerializador
@@ -6,10 +8,11 @@ from apps.clientes.servicios import (
     actualizar_estado_cliente,
     crear_cliente,
     desactivar_cliente_logico,
+    importar_clientes_y_contratos_csv,
     listar_clientes,
     obtener_cliente_por_sap,
 )
-from apps.usuarios.permisos import EsAsistenteComercial, EsComercialAutenticado
+from apps.usuarios.permisos import EsAdministradorTI, EsAsistenteComercial, EsComercialAutenticado
 
 
 class VistaListaCrearClientes(APIView):
@@ -57,3 +60,29 @@ class VistaDetalleCliente(APIView):
         cliente = obtener_cliente_por_sap(codigo_sap)
         desactivar_cliente_logico(cliente)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class VistaImportarClientesCSV(APIView):
+    permission_classes = [EsAdministradorTI]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        archivo = request.FILES.get("archivo")
+        if not archivo:
+            return Response({"error": "adjunte un archivo csv en el campo archivo"}, status=status.HTTP_400_BAD_REQUEST)
+        if archivo.size > 2 * 1024 * 1024:
+            return Response({"error": "el archivo csv no debe superar 2 MB"}, status=status.HTTP_400_BAD_REQUEST)
+
+        crudo = archivo.read()
+        try:
+            texto = crudo.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            texto = crudo.decode("latin-1")
+
+        try:
+            resumen = importar_clientes_y_contratos_csv(texto)
+        except ValidationError as exc:
+            detalle = exc.message if hasattr(exc, "message") else str(exc)
+            return Response({"error": detalle}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(resumen, status=status.HTTP_200_OK)
