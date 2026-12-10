@@ -18,7 +18,7 @@ class CrearUsuarioSerializador(serializers.Serializer):
     correo = serializers.EmailField()
     clave = serializers.CharField(min_length=8, write_only=True)
     rol = serializers.ChoiceField(choices=RolUsuario.choices)
-    cartera_asignada = serializers.CharField(max_length=120, required=False, default="")
+    cartera_asignada = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
 
     def validate_usuario(self, valor):
         if User.objects.filter(username=valor).exists():

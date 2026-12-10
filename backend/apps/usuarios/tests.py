@@ -97,3 +97,19 @@ class PruebasUsuariosSeguridad(TestCase):
         self.assertFalse(reg1.activa)
         self.assertTrue(reg2.activa)
         self.assertNotEqual(plana1, plana2)
+
+    def test_crear_usuario_con_cartera_en_blanco_retorna_201(self):
+        self.cliente_api.force_authenticate(user=self.admin)
+        res = self.cliente_api.post(
+            "/api/v1/usuarios/",
+            {
+                "usuario": "nuevo_sup",
+                "correo": "nuevo_sup@msc03.local",
+                "clave": "Password1.",
+                "rol": RolUsuario.SUPERVISOR,
+                "cartera_asignada": "",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.data["cartera_asignada"], "")
