@@ -36,12 +36,21 @@ def generar_resumen_regla(regla):
     }
 
 
-def existe_traslape_vigencia(cliente_id, servicio_id, familia_servicio, desde, termino, excluir_id=None):
+def existe_traslape_vigencia(
+    cliente_id,
+    servicio_id,
+    familia_servicio,
+    desde,
+    termino,
+    excluir_id=None,
+    estados=None,
+):
+    estados_consulta = estados or (EstadoRegla.APROBADA,)
     consulta = CondicionComercial.objects.filter(
         cliente_id=cliente_id,
         servicio_id=servicio_id,
         familia_servicio=familia_servicio,
-        estado=EstadoRegla.APROBADA,
+        estado__in=estados_consulta,
         activo_logico=True,
         vigencia_desde__lte=termino,
         vigencia_termino__gte=desde,
@@ -60,14 +69,24 @@ def crear_condicion_borrador(usuario, datos_validados):
 
     servicio = datos_validados.get("servicio")
     familia = datos_validados.get("familia_servicio", "")
+    codigo_servicio = servicio.codigo_servicio if servicio else None
+    desde = datos_validados["vigencia_desde"]
+    termino = datos_validados["vigencia_termino"]
+
+    if existe_traslape_vigencia(cliente.codigo_sap, codigo_servicio, familia, desde, termino):
+        raise ConflictoReglaError("ya existe una regla aprobada vigente que se traslapa en fechas")
+
     if existe_traslape_vigencia(
         cliente.codigo_sap,
-        servicio.codigo_servicio if servicio else None,
+        codigo_servicio,
         familia,
-        datos_validados["vigencia_desde"],
-        datos_validados["vigencia_termino"],
+        desde,
+        termino,
+        estados=(EstadoRegla.BORRADOR,),
     ):
-        raise ConflictoReglaError("ya existe una regla aprobada vigente que se traslapa en fechas")
+        raise ConflictoReglaError(
+            "ya existe una condicion pendiente de revision (duplicada o traslapada) para este cliente, alcance y fechas"
+        )
 
     regla = CondicionComercial.objects.create(
         **datos_validados,

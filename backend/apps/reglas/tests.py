@@ -227,3 +227,37 @@ class PruebasReglasYCasosPlan(TestCase):
         self.assertEqual(res_con_obs.status_code, 200)
         self.assertEqual(res_con_obs.data["estado"], EstadoRegla.RECHAZADA)
         self.assertEqual(AuditoriaCicloVida.objects.filter(regla_id=regla_id, accion="RECHAZO").count(), 1)
+
+    def test_bloquea_duplicado_en_borrador_y_permite_reenviar_tras_rechazo(self):
+        self.cliente_api.force_authenticate(user=self.asistente)
+        carga = {
+            "contrato": str(self.contrato.id),
+            "cliente": "0001004589",
+            "servicio": "SERV-001",
+            "modalidad": ModalidadRegla.DESCUENTO_PCT,
+            "valor_descuento": "25.00",
+            "vigencia_desde": "2026-03-01",
+            "vigencia_termino": "2026-06-30",
+        }
+        primera = self.cliente_api.post("/api/v1/reglas/", carga, format="json")
+        self.assertEqual(primera.status_code, 201)
+
+        duplicada = self.cliente_api.post("/api/v1/reglas/", carga, format="json")
+        self.assertEqual(duplicada.status_code, 409)
+        self.assertIn("pendiente de revision", duplicada.data["error"])
+
+        self.cliente_api.force_authenticate(user=self.supervisor)
+        rechazo = self.cliente_api.post(
+            f"/api/v1/reglas/{primera.data['id']}/rechazar/",
+            {"observaciones": "corregir porcentaje a 20%"},
+            format="json",
+        )
+        self.assertEqual(rechazo.status_code, 200)
+
+        self.cliente_api.force_authenticate(user=self.asistente)
+        reenvio = self.cliente_api.post(
+            "/api/v1/reglas/",
+            {**carga, "valor_descuento": "20.00"},
+            format="json",
+        )
+        self.assertEqual(reenvio.status_code, 201)

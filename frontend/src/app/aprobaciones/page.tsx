@@ -158,7 +158,7 @@ export default function PaginaAprobaciones() {
         <section className="bg-white border border-slate-200 rounded-xl p-12 text-center text-slate-500 space-y-2">
           <Inbox className="w-8 h-8 mx-auto text-slate-300" aria-hidden="true" />
           <p className="text-sm font-semibold text-slate-700">Bandeja al dia</p>
-          <p className="text-xs">No existen condiciones en estado BORRADOR pendientes de visado.</p>
+          <p className="text-xs">No existen condiciones pendientes de revision.</p>
         </section>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -173,7 +173,7 @@ export default function PaginaAprobaciones() {
                     SAP {item.cliente}
                   </span>
                   <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
-                    {item.estado}
+                    {item.estado === "BORRADOR" ? "EN REVISION" : item.estado}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600">

@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { AlertCircle, Ban, CheckCircle2, Inbox, PlusCircle, Search, ShieldAlert } from "lucide-react";
+import { AlertCircle, Ban, CheckCircle2, Inbox, PlusCircle, RotateCcw, Search, ShieldAlert } from "lucide-react";
 import { MarcoAplicacion } from "@/componentes/MarcoAplicacion";
 import { obtenerSesion, peticionApi, SesionUsuario } from "@/servicios/clienteApi";
 import { esquemaCondicion } from "@/servicios/esquemas";
@@ -29,6 +29,7 @@ interface ServicioItem {
 
 interface ReglaItem {
   id: string;
+  contrato: string;
   cliente: string;
   servicio: string | null;
   familia_servicio: string;
@@ -50,9 +51,15 @@ export default function PaginaCondiciones() {
   const [filtroServicio, setFiltroServicio] = useState("");
   const [filtroSap, setFiltroSap] = useState("");
   const [sapSeleccionado, setSapSeleccionado] = useState("");
+  const [contratoSeleccionado, setContratoSeleccionado] = useState("");
   const [servicioSeleccionado, setServicioSeleccionado] = useState("");
   const [familiaSeleccionada, setFamiliaSeleccionada] = useState("");
   const [modalidad, setModalidad] = useState<"FREE_100" | "CUOTA_CANTIDAD" | "DESCUENTO_PCT">("FREE_100");
+  const [valorDescuento, setValorDescuento] = useState("");
+  const [cuotaLimite, setCuotaLimite] = useState("");
+  const [vigenciaDesde, setVigenciaDesde] = useState("");
+  const [vigenciaTermino, setVigenciaTermino] = useState("");
+  const [reglaReenviar, setReglaReenviar] = useState<ReglaItem | null>(null);
   const [errorForm, setErrorForm] = useState("");
   const [errorCarga, setErrorCarga] = useState("");
   const [exito, setExito] = useState("");
@@ -133,22 +140,52 @@ export default function PaginaCondiciones() {
       })
     : servicios;
 
+  function limpiarFormulario() {
+    setSapSeleccionado("");
+    setContratoSeleccionado("");
+    setServicioSeleccionado("");
+    setFamiliaSeleccionada("");
+    setFiltroServicio("");
+    setModalidad("FREE_100");
+    setValorDescuento("");
+    setCuotaLimite("");
+    setVigenciaDesde("");
+    setVigenciaTermino("");
+    setReglaReenviar(null);
+  }
+
+  function precargarDesdeRechazada(regla: ReglaItem) {
+    setErrorForm("");
+    setExito("");
+    setSapSeleccionado(regla.cliente);
+    setContratoSeleccionado(regla.contrato || "");
+    setServicioSeleccionado(regla.servicio || "");
+    setFamiliaSeleccionada(regla.familia_servicio || "");
+    setFiltroServicio("");
+    setModalidad(regla.modalidad as "FREE_100" | "CUOTA_CANTIDAD" | "DESCUENTO_PCT");
+    setValorDescuento(regla.valor_descuento ? String(Number(regla.valor_descuento)) : "");
+    setCuotaLimite(regla.cuota_limite ? String(regla.cuota_limite) : "");
+    setVigenciaDesde(regla.vigencia_desde);
+    setVigenciaTermino(regla.vigencia_termino);
+    setReglaReenviar(regla);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function manejarCrearBorrador(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     setErrorForm("");
     setExito("");
 
-    const form = new FormData(evento.currentTarget);
     const datosCrudos = {
-      cliente: String(form.get("cliente") || ""),
-      contrato: String(form.get("contrato") || ""),
+      cliente: sapSeleccionado,
+      contrato: contratoSeleccionado,
       servicio: servicioSeleccionado,
       familia_servicio: familiaSeleccionada,
       modalidad,
-      valor_descuento: String(form.get("valor_descuento") || ""),
-      cuota_limite: String(form.get("cuota_limite") || ""),
-      vigencia_desde: String(form.get("vigencia_desde") || ""),
-      vigencia_termino: String(form.get("vigencia_termino") || ""),
+      valor_descuento: valorDescuento,
+      cuota_limite: cuotaLimite,
+      vigencia_desde: vigenciaDesde,
+      vigencia_termino: vigenciaTermino,
     };
 
     const validacion = esquemaCondicion.safeParse(datosCrudos);
@@ -191,16 +228,12 @@ export default function PaginaCondiciones() {
     setGuardando(false);
 
     if (!res.ok) {
-      setErrorForm(res.error || "no se pudo guardar la regla borrador");
+      setErrorForm(res.error || "no se pudo enviar la condicion a revision");
       return;
     }
 
-    setExito("Condicion comercial creada en estado borrador y enviada a revision del Supervisor.");
-    evento.currentTarget.reset();
-    setSapSeleccionado("");
-    setServicioSeleccionado("");
-    setFamiliaSeleccionada("");
-    setFiltroServicio("");
+    setExito(`Condicion comercial para SAP ${validacion.data.cliente} enviada a revision del Supervisor.`);
+    limpiarFormulario();
     cargarTodo();
   }
 
@@ -263,6 +296,24 @@ export default function PaginaCondiciones() {
           </div>
         )}
 
+        {reglaReenviar && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+            <div>
+              <strong className="block">Corrigiendo solicitud rechazada (SAP {reglaReenviar.cliente})</strong>
+              <span>
+                Motivo del rechazo: {reglaReenviar.observacion_rechazo || "Sin detalle"}. Ajuste los campos necesarios y envie nuevamente a revision.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={limpiarFormulario}
+              className="self-start sm:self-center shrink-0 px-2.5 py-1 rounded-md border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-semibold"
+            >
+              Cancelar correccion
+            </button>
+          </div>
+        )}
+
         <form onSubmit={manejarCrearBorrador} className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label htmlFor="cliente" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -274,7 +325,10 @@ export default function PaginaCondiciones() {
               type="text"
               maxLength={10}
               value={sapSeleccionado}
-              onChange={(e) => setSapSeleccionado(e.target.value)}
+              onChange={(e) => {
+                setSapSeleccionado(e.target.value);
+                setContratoSeleccionado("");
+              }}
               placeholder="0001004589"
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
             />
@@ -294,6 +348,8 @@ export default function PaginaCondiciones() {
               <select
                 id="contrato"
                 name="contrato"
+                value={contratoSeleccionado}
+                onChange={(e) => setContratoSeleccionado(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
               >
                 <option value="">Seleccione contrato...</option>
@@ -410,6 +466,8 @@ export default function PaginaCondiciones() {
                 name="valor_descuento"
                 type="number"
                 step="0.01"
+                value={valorDescuento}
+                onChange={(e) => setValorDescuento(e.target.value)}
                 placeholder="30"
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
               />
@@ -425,6 +483,8 @@ export default function PaginaCondiciones() {
                 id="cuota_limite"
                 name="cuota_limite"
                 type="number"
+                value={cuotaLimite}
+                onChange={(e) => setCuotaLimite(e.target.value)}
                 placeholder="5"
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
               />
@@ -439,6 +499,8 @@ export default function PaginaCondiciones() {
               id="vigencia_desde"
               name="vigencia_desde"
               type="date"
+              value={vigenciaDesde}
+              onChange={(e) => setVigenciaDesde(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
             />
           </div>
@@ -451,6 +513,8 @@ export default function PaginaCondiciones() {
               id="vigencia_termino"
               name="vigencia_termino"
               type="date"
+              value={vigenciaTermino}
+              onChange={(e) => setVigenciaTermino(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
             />
           </div>
@@ -461,7 +525,7 @@ export default function PaginaCondiciones() {
               disabled={guardando}
               className="px-5 py-2.5 rounded-lg bg-[#0F2A4A] hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-60 transition-colors duration-150"
             >
-              {guardando ? "Guardando borrador..." : "Guardar en Borrador"}
+              {guardando ? "Enviando a revision..." : "Enviar a revision"}
             </button>
           </div>
         </form>
@@ -558,7 +622,7 @@ export default function PaginaCondiciones() {
                   <th className="py-2.5 px-3">Vigencia</th>
                   <th className="py-2.5 px-3">Estado</th>
                   <th className="py-2.5 px-3">Detalle / Observacion</th>
-                  {esSupervisor && <th className="py-2.5 px-3 text-right">Acciones</th>}
+                  {(esSupervisor || esAsistente) && <th className="py-2.5 px-3 text-right">Acciones</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -587,13 +651,13 @@ export default function PaginaCondiciones() {
                             : "bg-amber-100 text-amber-800"
                         }`}
                       >
-                        {r.estado}
+                        {r.estado === "BORRADOR" ? "EN REVISION" : r.estado}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-slate-500">{r.observacion_rechazo || "-"}</td>
-                    {esSupervisor && (
+                    {(esSupervisor || esAsistente) && (
                       <td className="py-2.5 px-3 text-right">
-                        {r.estado === "APROBADA" ? (
+                        {esSupervisor && r.estado === "APROBADA" ? (
                           <button
                             type="button"
                             onClick={() => {
@@ -605,6 +669,15 @@ export default function PaginaCondiciones() {
                           >
                             <Ban className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Revocar</span>
+                          </button>
+                        ) : esAsistente && r.estado === "RECHAZADA" ? (
+                          <button
+                            type="button"
+                            onClick={() => precargarDesdeRechazada(r)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold transition-colors duration-150"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Corregir y reenviar</span>
                           </button>
                         ) : (
                           <span className="text-slate-400">-</span>
