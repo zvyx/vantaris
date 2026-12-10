@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Users, Key, AlertCircle, CheckCircle2, ShieldAlert, UserX, Upload, Download } from "lucide-react";
 import { MarcoAplicacion } from "@/componentes/MarcoAplicacion";
 import { PanelAuditoriaLogs } from "@/componentes/PanelAuditoriaLogs";
+import { PanelInventarioAdmin } from "@/componentes/PanelInventarioAdmin";
 import { obtenerSesion, peticionApi, SesionUsuario, subirArchivoApi } from "@/servicios/clienteApi";
 
 interface UsuarioPerfil {
@@ -46,6 +47,7 @@ export default function PaginaAdministracion() {
   const [archivoCsv, setArchivoCsv] = useState<File | null>(null);
   const [importandoCsv, setImportandoCsv] = useState(false);
   const [resumenCsv, setResumenCsv] = useState<ResumenImportacionCsv | null>(null);
+  const [versionInventario, setVersionInventario] = useState(0);
 
   async function cargarDatos() {
     setError("");
@@ -188,6 +190,7 @@ export default function PaginaAdministracion() {
     }
     setResumenCsv(res.datos);
     setArchivoCsv(null);
+    setVersionInventario((v) => v + 1);
     evento.currentTarget.reset();
     setExito(
       `Importacion completada: ${res.datos.clientes_creados} clientes creados, ${res.datos.clientes_actualizados} actualizados, ${res.datos.contratos_creados} contratos creados.`
@@ -494,6 +497,8 @@ export default function PaginaAdministracion() {
           </div>
         )}
       </section>
+
+      <PanelInventarioAdmin version={versionInventario} />
 
       <PanelAuditoriaLogs
         permitirExportarCsv={true}
