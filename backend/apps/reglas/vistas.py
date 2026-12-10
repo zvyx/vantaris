@@ -7,6 +7,7 @@ from apps.reglas.serializadores import (
     CondicionComercialSerializador,
     EvaluacionEntradaSerializador,
 )
+from apps.reglas.consultas import obtener_reglas_por_rol
 from apps.reglas.servicios import (
     ConflictoReglaError,
     aprobar_condicion,
@@ -30,9 +31,7 @@ class VistaListaCrearReglas(APIView):
         return [EsComercialAutenticado()]
 
     def get(self, request):
-        consulta = CondicionComercial.objects.select_related("creado_por", "aprobado_por").filter(
-            activo_logico=True
-        )
+        consulta = obtener_reglas_por_rol(request.user, solo_activas=True)
         codigo_sap = request.query_params.get("codigo_sap")
         estado = request.query_params.get("estado")
         if codigo_sap:
@@ -73,6 +72,8 @@ class VistaRechazarRegla(APIView):
         observaciones = request.data.get("observaciones", "")
         try:
             regla = rechazar_condicion(regla_id, request.user, observaciones)
+        except PermissionDenied as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except ValidationError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except ConflictoReglaError as exc:
@@ -85,7 +86,10 @@ class VistaRevocarRegla(APIView):
 
     def delete(self, request, regla_id):
         motivo = request.data.get("motivo", "")
-        regla = revocar_condicion_logica(regla_id, request.user, motivo=motivo)
+        try:
+            regla = revocar_condicion_logica(regla_id, request.user, motivo=motivo)
+        except PermissionDenied as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         return Response(CondicionComercialSerializador(regla).data, status=status.HTTP_200_OK)
 
 

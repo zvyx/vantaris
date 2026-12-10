@@ -4,7 +4,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.usuarios.models import LlaveApiFacturacion, PerfilUsuario, RolUsuario
-from apps.usuarios.permisos import EsAdministradorTI
+from apps.usuarios.permisos import EsAdministradorTI, EsComercialAutenticado
 from apps.usuarios.serializadores import (
     CrearUsuarioSerializador,
     IngresoSerializador,
@@ -110,6 +110,19 @@ class VistaDetalleUsuario(APIView):
             perfil.usuario.save(update_fields=["is_active"])
         perfil.save()
         return Response(PerfilUsuarioSerializador(perfil).data, status=status.HTTP_200_OK)
+
+
+class VistaSupervisoresActivos(APIView):
+    permission_classes = [EsComercialAutenticado]
+
+    def get(self, request):
+        perfiles = PerfilUsuario.objects.select_related("usuario").filter(
+            rol=RolUsuario.SUPERVISOR,
+            activo_logico=True,
+            usuario__is_active=True,
+        )
+        datos = [{"id": p.usuario_id, "usuario": p.usuario.username} for p in perfiles]
+        return Response(datos, status=status.HTTP_200_OK)
 
 
 class VistaLlavesApiFacturacion(APIView):

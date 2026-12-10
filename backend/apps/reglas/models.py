@@ -59,6 +59,13 @@ class CondicionComercial(models.Model):
         on_delete=models.PROTECT,
         related_name="condiciones_creadas",
     )
+    supervisor_asignado = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="condiciones_asignadas",
+    )
     aprobado_por = models.ForeignKey(
         User,
         on_delete=models.PROTECT,

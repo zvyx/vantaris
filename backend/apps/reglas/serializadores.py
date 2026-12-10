@@ -1,9 +1,15 @@
 from rest_framework import serializers
 from apps.reglas.models import CondicionComercial, ModalidadRegla
+from apps.usuarios.models import RolUsuario
 
 
 class CondicionComercialSerializador(serializers.ModelSerializer):
     creado_por_nombre = serializers.CharField(source="creado_por.username", read_only=True)
+    supervisor_asignado_nombre = serializers.CharField(
+        source="supervisor_asignado.username",
+        read_only=True,
+        default=None,
+    )
     aprobado_por_nombre = serializers.CharField(source="aprobado_por.username", read_only=True, default=None)
 
     class Meta:
@@ -23,6 +29,8 @@ class CondicionComercialSerializador(serializers.ModelSerializer):
             "estado",
             "permitir_acumulacion",
             "creado_por_nombre",
+            "supervisor_asignado",
+            "supervisor_asignado_nombre",
             "aprobado_por_nombre",
             "observacion_rechazo",
             "creado_en",
@@ -33,6 +41,7 @@ class CondicionComercialSerializador(serializers.ModelSerializer):
             "cuota_consumida",
             "estado",
             "creado_por_nombre",
+            "supervisor_asignado_nombre",
             "aprobado_por_nombre",
             "observacion_rechazo",
             "creado_en",
@@ -62,6 +71,19 @@ class CondicionComercialSerializador(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "indique servicio especifico o familia_servicio, no ambos a la vez"
             )
+
+        supervisor_asignado = atributos.get("supervisor_asignado")
+        if supervisor_asignado is not None:
+            perfil = getattr(supervisor_asignado, "perfil", None)
+            if (
+                not supervisor_asignado.is_active
+                or not perfil
+                or not perfil.activo_logico
+                or perfil.rol != RolUsuario.SUPERVISOR
+            ):
+                raise serializers.ValidationError(
+                    {"supervisor_asignado": "el usuario seleccionado debe ser un supervisor activo"}
+                )
         return atributos
 
 

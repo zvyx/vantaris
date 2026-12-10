@@ -19,6 +19,7 @@ export const esquemaCondicion = z
       .trim()
       .regex(/^\d{10}$/, "el codigo sap debe tener exactamente 10 digitos numericos"),
     contrato: z.string().min(1, "seleccione un contrato vigente"),
+    supervisor_asignado: z.string().min(1, "seleccione el supervisor aprobador"),
     servicio: z.string().optional().default(""),
     familia_servicio: z.string().optional().default(""),
     modalidad: z.enum(["FREE_100", "CUOTA_CANTIDAD", "DESCUENTO_PCT"]),

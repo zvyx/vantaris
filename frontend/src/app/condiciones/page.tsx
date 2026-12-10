@@ -27,6 +27,11 @@ interface ServicioItem {
   tarifa_base_usd: string;
 }
 
+interface SupervisorItem {
+  id: number;
+  usuario: string;
+}
+
 interface ReglaItem {
   id: string;
   contrato: string;
@@ -39,6 +44,8 @@ interface ReglaItem {
   cuota_consumida: number;
   vigencia_desde: string;
   vigencia_termino: string;
+  supervisor_asignado?: number | null;
+  supervisor_asignado_nombre?: string | null;
   estado: string;
   observacion_rechazo: string;
 }
@@ -48,10 +55,12 @@ export default function PaginaCondiciones() {
   const [clientes, setClientes] = useState<ClienteItem[]>([]);
   const [contratos, setContratos] = useState<ContratoItem[]>([]);
   const [servicios, setServicios] = useState<ServicioItem[]>([]);
+  const [supervisores, setSupervisores] = useState<SupervisorItem[]>([]);
   const [filtroServicio, setFiltroServicio] = useState("");
   const [filtroSap, setFiltroSap] = useState("");
   const [sapSeleccionado, setSapSeleccionado] = useState("");
   const [contratoSeleccionado, setContratoSeleccionado] = useState("");
+  const [supervisorSeleccionado, setSupervisorSeleccionado] = useState("");
   const [servicioSeleccionado, setServicioSeleccionado] = useState("");
   const [familiaSeleccionada, setFamiliaSeleccionada] = useState("");
   const [modalidad, setModalidad] = useState<"FREE_100" | "CUOTA_CANTIDAD" | "DESCUENTO_PCT">("FREE_100");
@@ -78,11 +87,12 @@ export default function PaginaCondiciones() {
 
   async function cargarTodo() {
     setErrorCarga("");
-    const [resReglas, resClientes, resContratos, resServicios] = await Promise.all([
+    const [resReglas, resClientes, resContratos, resServicios, resSupervisores] = await Promise.all([
       peticionApi<ReglaItem[]>("/reglas/"),
       peticionApi<ClienteItem[]>("/clientes/"),
       peticionApi<ContratoItem[]>("/contratos/"),
       peticionApi<{ results: ServicioItem[] }>("/servicios/?limite=400"),
+      peticionApi<SupervisorItem[]>("/usuarios/supervisores/"),
     ]);
 
     if (!resReglas.ok) {
@@ -94,6 +104,7 @@ export default function PaginaCondiciones() {
     if (resClientes.ok && resClientes.datos) setClientes(resClientes.datos);
     if (resContratos.ok && resContratos.datos) setContratos(resContratos.datos);
     if (resServicios.ok && resServicios.datos?.results) setServicios(resServicios.datos.results);
+    if (resSupervisores.ok && resSupervisores.datos) setSupervisores(resSupervisores.datos);
   }
 
   useEffect(() => {
@@ -143,6 +154,7 @@ export default function PaginaCondiciones() {
   function limpiarFormulario() {
     setSapSeleccionado("");
     setContratoSeleccionado("");
+    setSupervisorSeleccionado("");
     setServicioSeleccionado("");
     setFamiliaSeleccionada("");
     setFiltroServicio("");
@@ -159,6 +171,7 @@ export default function PaginaCondiciones() {
     setExito("");
     setSapSeleccionado(regla.cliente);
     setContratoSeleccionado(regla.contrato || "");
+    setSupervisorSeleccionado(regla.supervisor_asignado ? String(regla.supervisor_asignado) : "");
     setServicioSeleccionado(regla.servicio || "");
     setFamiliaSeleccionada(regla.familia_servicio || "");
     setFiltroServicio("");
@@ -179,6 +192,7 @@ export default function PaginaCondiciones() {
     const datosCrudos = {
       cliente: sapSeleccionado,
       contrato: contratoSeleccionado,
+      supervisor_asignado: supervisorSeleccionado,
       servicio: servicioSeleccionado,
       familia_servicio: familiaSeleccionada,
       modalidad,
@@ -207,6 +221,7 @@ export default function PaginaCondiciones() {
     const payload: Record<string, unknown> = {
       cliente: validacion.data.cliente,
       contrato: validacion.data.contrato,
+      supervisor_asignado: Number(validacion.data.supervisor_asignado),
       servicio: validacion.data.servicio || null,
       familia_servicio: validacion.data.familia_servicio || "",
       modalidad: validacion.data.modalidad,
@@ -382,6 +397,26 @@ export default function PaginaCondiciones() {
               <option value="FREE_100">Exencion 100% Free</option>
               <option value="CUOTA_CANTIDAD">Free por Cuota (N eventos)</option>
               <option value="DESCUENTO_PCT">Descuento Porcentual (1% - 90%)</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="supervisor_asignado" className="block text-xs font-semibold text-slate-700 mb-1">
+              Supervisor Aprobador
+            </label>
+            <select
+              id="supervisor_asignado"
+              name="supervisor_asignado"
+              value={supervisorSeleccionado}
+              onChange={(e) => setSupervisorSeleccionado(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0F2A4A]"
+            >
+              <option value="">Seleccione supervisor...</option>
+              {supervisores.map((sup) => (
+                <option key={sup.id} value={String(sup.id)}>
+                  {sup.usuario}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -620,6 +655,7 @@ export default function PaginaCondiciones() {
                   <th className="py-2.5 px-3">Alcance</th>
                   <th className="py-2.5 px-3">Modalidad</th>
                   <th className="py-2.5 px-3">Vigencia</th>
+                  <th className="py-2.5 px-3">Supervisor</th>
                   <th className="py-2.5 px-3">Estado</th>
                   <th className="py-2.5 px-3">Detalle / Observacion</th>
                   {(esSupervisor || esAsistente) && <th className="py-2.5 px-3 text-right">Acciones</th>}
@@ -640,6 +676,9 @@ export default function PaginaCondiciones() {
                     </td>
                     <td className="py-2.5 px-3 text-slate-600">
                       {r.vigencia_desde} al {r.vigencia_termino}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-700 font-medium">
+                      {r.supervisor_asignado_nombre || "Sin asignar"}
                     </td>
                     <td className="py-2.5 px-3">
                       <span

@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Users, Key, AlertCircle, CheckCircle2, ShieldAlert, UserX } from "lucide-react";
 import { MarcoAplicacion } from "@/componentes/MarcoAplicacion";
+import { PanelAuditoriaLogs } from "@/componentes/PanelAuditoriaLogs";
 import { obtenerSesion, peticionApi, SesionUsuario } from "@/servicios/clienteApi";
 
 interface UsuarioPerfil {
@@ -360,6 +361,12 @@ export default function PaginaAdministracion() {
           </ul>
         </section>
       </div>
+
+      <PanelAuditoriaLogs
+        permitirExportarCsv={true}
+        tituloHistorial="Auditoria Global de Condiciones (Solo Lectura)"
+        tituloConsumos="Logs de Consumo de Facturacion (Solo Lectura)"
+      />
         </>
       )}
     </MarcoAplicacion>

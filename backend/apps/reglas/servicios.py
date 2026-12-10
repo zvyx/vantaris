@@ -19,6 +19,11 @@ class ConflictoReglaError(Exception):
     pass
 
 
+def _validar_supervisor_asignado(regla, supervisor, mensaje):
+    if regla.supervisor_asignado_id and regla.supervisor_asignado_id != supervisor.id:
+        raise PermissionDenied(mensaje)
+
+
 def generar_resumen_regla(regla):
     return {
         "id": str(regla.id),
@@ -31,6 +36,7 @@ def generar_resumen_regla(regla):
         "cuota_consumida": regla.cuota_consumida,
         "vigencia_desde": regla.vigencia_desde.isoformat(),
         "vigencia_termino": regla.vigencia_termino.isoformat(),
+        "supervisor_asignado": regla.supervisor_asignado.username if regla.supervisor_asignado else None,
         "estado": regla.estado,
         "activo_logico": regla.activo_logico,
     }
@@ -66,6 +72,10 @@ def crear_condicion_borrador(usuario, datos_validados):
     cliente = datos_validados["cliente"]
     if contrato.cliente_id != cliente.codigo_sap:
         raise ValidationError("el contrato seleccionado no pertenece al cliente sap")
+
+    supervisor_asignado = datos_validados.get("supervisor_asignado")
+    if supervisor_asignado and supervisor_asignado.id == usuario.id:
+        raise ValidationError("principio de 4 ojos: no puede asignarse a si mismo como supervisor")
 
     servicio = datos_validados.get("servicio")
     familia = datos_validados.get("familia_servicio", "")
@@ -117,6 +127,12 @@ def aprobar_condicion(regla_id, supervisor):
     if regla.creado_por_id == supervisor.id:
         raise PermissionDenied("principio de 4 ojos: el creador no puede aprobar su propia regla")
 
+    _validar_supervisor_asignado(
+        regla,
+        supervisor,
+        "esta condicion fue asignada a otro supervisor para su aprobacion",
+    )
+
     if existe_traslape_vigencia(
         regla.cliente_id,
         regla.servicio_id,
@@ -157,6 +173,12 @@ def rechazar_condicion(regla_id, supervisor, observaciones):
     if regla.estado != EstadoRegla.BORRADOR:
         raise ConflictoReglaError("solo se pueden rechazar reglas en estado borrador")
 
+    _validar_supervisor_asignado(
+        regla,
+        supervisor,
+        "esta condicion fue asignada a otro supervisor para su revision",
+    )
+
     antes = generar_resumen_regla(regla)
     regla.estado = EstadoRegla.RECHAZADA
     regla.aprobado_por = supervisor
@@ -181,6 +203,11 @@ def revocar_condicion_logica(regla_id, usuario, motivo=""):
         CondicionComercial.objects.select_for_update(),
         id=regla_id,
         activo_logico=True,
+    )
+    _validar_supervisor_asignado(
+        regla,
+        usuario,
+        "esta condicion pertenece a otro supervisor asignado",
     )
     antes = generar_resumen_regla(regla)
     regla.estado = EstadoRegla.REVOCADA

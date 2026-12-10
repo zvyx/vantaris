@@ -1,4 +1,5 @@
 import csv
+from django.db.models import Q
 from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.response import Response
@@ -6,6 +7,7 @@ from rest_framework.views import APIView
 from apps.auditoria.models import AuditoriaCicloVida, RegistroExportacion
 from apps.auditoria.mongo_repositorio import consultar_logs_consumo
 from apps.auditoria.serializadores import AuditoriaCicloVidaSerializador
+from apps.reglas.consultas import obtener_reglas_por_rol
 from apps.usuarios.models import RolUsuario
 from apps.usuarios.permisos import EsComercialAutenticado, obtener_rol_usuario
 
@@ -22,21 +24,31 @@ def registrar_evento_ciclo_vida(regla_id, codigo_sap, accion, usuario, valor_nue
     )
 
 
+def _filtrar_auditoria_por_rol(usuario, codigo_sap="", regla_id=""):
+    """Restringe los eventos de auditoria al alcance permitido por rol."""
+    consulta = AuditoriaCicloVida.objects.select_related("usuario").all()
+    rol = obtener_rol_usuario(usuario)
+    if rol in (RolUsuario.ASISTENTE, RolUsuario.SUPERVISOR):
+        reglas_ids = obtener_reglas_por_rol(usuario, solo_activas=False).values_list("id", flat=True)
+        consulta = consulta.filter(Q(regla_id__in=reglas_ids) | Q(usuario=usuario))
+    if regla_id:
+        consulta = consulta.filter(regla_id=regla_id)
+    if codigo_sap:
+        consulta = consulta.filter(codigo_sap=codigo_sap.strip())
+    return consulta
+
+
 class VistaAuditoriaCicloVida(APIView):
     permission_classes = [EsComercialAutenticado]
 
     def get(self, request):
-        consulta = AuditoriaCicloVida.objects.select_related("usuario").all()
-        rol = obtener_rol_usuario(request.user)
-        # asistente solo consulta su cartera si tiene una asignada
-        if rol == RolUsuario.ASISTENTE and request.user.perfil.cartera_asignada:
-            consulta = consulta.filter(codigo_sap=request.user.perfil.cartera_asignada)
-        regla_id = request.query_params.get("regla_id")
-        codigo_sap = request.query_params.get("codigo_sap")
-        if regla_id:
-            consulta = consulta.filter(regla_id=regla_id)
-        if codigo_sap:
-            consulta = consulta.filter(codigo_sap=codigo_sap.strip())
+        regla_id = request.query_params.get("regla_id", "")
+        codigo_sap = request.query_params.get("codigo_sap", "")
+        consulta = _filtrar_auditoria_por_rol(
+            request.user,
+            codigo_sap=codigo_sap,
+            regla_id=regla_id,
+        )
         return Response(
             AuditoriaCicloVidaSerializador(consulta[:100], many=True).data,
             status=status.HTTP_200_OK,
@@ -70,11 +82,10 @@ class VistaExportarAuditoriaCSV(APIView):
                     {"error": "no autorizado para exportar datos fuera de su cartera"},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+            consulta = AuditoriaCicloVida.objects.select_related("usuario").filter(codigo_sap=cartera)
             codigo_sap = cartera
-
-        consulta = AuditoriaCicloVida.objects.select_related("usuario").all()
-        if codigo_sap:
-            consulta = consulta.filter(codigo_sap=codigo_sap)
+        else:
+            consulta = _filtrar_auditoria_por_rol(request.user, codigo_sap=codigo_sap)
 
         filas = list(consulta[:500])
         RegistroExportacion.objects.create(

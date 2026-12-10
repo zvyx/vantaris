@@ -261,3 +261,60 @@ class PruebasReglasYCasosPlan(TestCase):
             format="json",
         )
         self.assertEqual(reenvio.status_code, 201)
+
+    def test_asistente_solo_ve_sus_solicitudes_y_supervisor_asignado_evita_cruces(self):
+        asistente_2 = crear_usuario_con_rol(
+            "asistente_2", "asistente_2@msc03.local", "Password1.", RolUsuario.ASISTENTE
+        )
+        supervisor_2 = crear_usuario_con_rol(
+            "supervisor_2", "supervisor_2@msc03.local", "Password1.", RolUsuario.SUPERVISOR
+        )
+
+        self.cliente_api.force_authenticate(user=self.asistente)
+        res_r1 = self.cliente_api.post(
+            "/api/v1/reglas/",
+            {
+                "contrato": str(self.contrato.id),
+                "cliente": "0001004589",
+                "servicio": "SERV-001",
+                "modalidad": ModalidadRegla.FREE_100,
+                "vigencia_desde": "2026-04-01",
+                "vigencia_termino": "2026-04-30",
+                "supervisor_asignado": self.supervisor.id,
+            },
+            format="json",
+        )
+        self.assertEqual(res_r1.status_code, 201)
+
+        self.cliente_api.force_authenticate(user=asistente_2)
+        res_r2 = self.cliente_api.post(
+            "/api/v1/reglas/",
+            {
+                "contrato": str(self.contrato.id),
+                "cliente": "0001004589",
+                "servicio": "SERV-002",
+                "modalidad": ModalidadRegla.FREE_100,
+                "vigencia_desde": "2026-04-01",
+                "vigencia_termino": "2026-04-30",
+                "supervisor_asignado": supervisor_2.id,
+            },
+            format="json",
+        )
+        self.assertEqual(res_r2.status_code, 201)
+
+        # cada asistente ve unicamente sus propias solicitudes
+        self.cliente_api.force_authenticate(user=self.asistente)
+        lista_a1 = self.cliente_api.get("/api/v1/reglas/")
+        self.assertEqual([r["id"] for r in lista_a1.data], [res_r1.data["id"]])
+
+        # cada supervisor ve unicamente las asignadas a el y no puede aprobar las de otro
+        self.cliente_api.force_authenticate(user=supervisor_2)
+        bandeja_s2 = self.cliente_api.get("/api/v1/reglas/?estado=BORRADOR")
+        self.assertEqual([r["id"] for r in bandeja_s2.data], [res_r2.data["id"]])
+
+        cruce = self.cliente_api.post(f"/api/v1/reglas/{res_r1.data['id']}/aprobar/")
+        self.assertEqual(cruce.status_code, 403)
+
+        self.cliente_api.force_authenticate(user=self.supervisor)
+        aprobada = self.cliente_api.post(f"/api/v1/reglas/{res_r1.data['id']}/aprobar/")
+        self.assertEqual(aprobada.status_code, 200)
